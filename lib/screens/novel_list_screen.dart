@@ -71,9 +71,11 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
         fileName: picked.name,
       );
       if (!mounted) return;
-      _showMessage(response.message.isNotEmpty
-          ? response.message
-          : '"${response.title}" was added to your library.');
+      _showMessage(
+        response.message.isNotEmpty
+            ? response.message
+            : '"${response.title}" was added to your library.',
+      );
       ref.invalidate(_novelsFutureProvider);
     } on DioException catch (e) {
       if (!mounted) return;
@@ -90,54 +92,9 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
-  }
-
-  Future<void> _confirmAndDeleteNovel(Novel novel) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Novel?'),
-        content: Text(
-          'Delete "${novel.title}" from your library? This only deletes the copy you uploaded.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    try {
-      final ok = await novelApi.deleteNovel(novel.slug);
-      if (!mounted) return;
-      if (ok) {
-        _showMessage('Deleted "${novel.title}".');
-        ref.invalidate(_novelsFutureProvider);
-        ref.read(progressProvider.notifier).refresh(force: true);
-      } else {
-        _showMessage('Could not delete "${novel.title}".');
-      }
-    } on DioException catch (e) {
-      if (!mounted) return;
-      final detail = e.response?.data is Map
-          ? (e.response?.data as Map)['detail'] as String?
-          : null;
-      _showMessage(detail ?? 'Could not delete "${novel.title}".');
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Could not delete "${novel.title}".');
-    }
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -208,8 +165,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
           const SizedBox(height: 8),
           Expanded(
             child: async.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -238,9 +194,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                     // progress refresh so badges update immediately.
                     await Future.wait([
                       ref.refresh(_novelsFutureProvider.future),
-                      ref
-                          .read(progressProvider.notifier)
-                          .refresh(force: true),
+                      ref.read(progressProvider.notifier).refresh(force: true),
                     ]);
                   },
                   child: ListView.builder(
@@ -252,7 +206,15 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                       return _NovelCard(
                         novel: n,
                         lastChapter: lastChapter,
-                        onDelete: n.isOwner ? () => _confirmAndDeleteNovel(n) : null,
+                        onTap: () async {
+                          final deleted = await context.push<bool>(
+                            '/chapters',
+                            extra: n,
+                          );
+                          if (deleted == true && mounted) {
+                            ref.invalidate(_novelsFutureProvider);
+                          }
+                        },
                       );
                     },
                   ),
@@ -270,11 +232,11 @@ class _NovelCard extends StatelessWidget {
   const _NovelCard({
     required this.novel,
     required this.lastChapter,
-    this.onDelete,
+    required this.onTap,
   });
   final Novel novel;
   final int? lastChapter;
-  final VoidCallback? onDelete;
+  final VoidCallback onTap;
 
   // Displayed at 70x100 logical pixels — cap the decoded bitmap to that size
   // (times device pixel ratio) instead of whatever resolution the backend
@@ -291,7 +253,7 @@ class _NovelCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: InkWell(
-        onTap: () => context.push('/chapters', extra: novel),
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -343,19 +305,26 @@ class _NovelCard extends StatelessWidget {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Icon(Icons.menu_book,
-                            size: 14, color: AppColors.textMuted),
+                        Icon(
+                          Icons.menu_book,
+                          size: 14,
+                          color: AppColors.textMuted,
+                        ),
                         const SizedBox(width: 4),
                         Text(
                           '${novel.chapterCount ?? "?"} chapters',
                           style: const TextStyle(
-                              color: AppColors.textMuted, fontSize: 12),
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                          ),
                         ),
                         if (lastChapter != null) ...[
                           const SizedBox(width: 12),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.success.withOpacity(0.2),
                               borderRadius: BorderRadius.circular(10),
@@ -375,16 +344,6 @@ class _NovelCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (onDelete != null)
-                IconButton(
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    color: AppColors.textMuted,
-                    size: 20,
-                  ),
-                  tooltip: 'Delete novel',
-                  onPressed: onDelete,
-                ),
             ],
           ),
         ),

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,10 +7,13 @@ import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
 import '../providers/audio_providers.dart';
+import '../providers/playback_coordinator.dart';
 import '../providers/download_providers.dart';
 import '../providers/progress_providers.dart';
 import '../router.dart';
 import '../services/chapter_api.dart';
+import '../services/novel_api.dart';
+import '../theme/app_theme.dart';
 import '../widgets/chapter_list/chapter_list_body.dart';
 import '../widgets/chapter_list/continue_reading_card.dart';
 import '../widgets/chapter_list/jump_to_page_dialog.dart';
@@ -24,8 +28,7 @@ class ChapterListScreen extends ConsumerStatefulWidget {
   final Novel novel;
 
   @override
-  ConsumerState<ChapterListScreen> createState() =>
-      _ChapterListScreenState();
+  ConsumerState<ChapterListScreen> createState() => _ChapterListScreenState();
 }
 
 class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
@@ -87,10 +90,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
       final cached = _pageCache[page];
       ChapterListResponse? resp;
       if (cached == null) {
-        resp = await chapterApi.getChaptersList(
-          widget.novel.slug,
-          page: page,
-        );
+        resp = await chapterApi.getChaptersList(widget.novel.slug, page: page);
         _pageCache[page] = resp.chapters;
       }
 
@@ -108,8 +108,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
         try {
           if (!mounted || !_scroll.hasClients) return;
           final saved = _scrollOffsetByPage[page] ?? 0.0;
-          final clamped =
-              saved.clamp(0.0, _scroll.position.maxScrollExtent);
+          final clamped = saved.clamp(0.0, _scroll.position.maxScrollExtent);
           _scroll.jumpTo(clamped);
         } finally {
           _suppressOffsetPersist = false;
@@ -180,10 +179,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   String _resolveChapterTitle(int number) =>
       _findChapter(number)?.chapterTitle ?? 'Chapter $number';
 
-  DownloadedChapter? _findDownload(
-    List<DownloadedChapter> list,
-    Chapter ch,
-  ) {
+  DownloadedChapter? _findDownload(List<DownloadedChapter> list, Chapter ch) {
     try {
       return list.firstWhere(
         (d) =>
@@ -212,7 +208,9 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   Future<void> _startDownload(Chapter chapter) async {
     final narrator = ref.read(narratorVoiceProvider);
     final dialogue = ref.read(dialogueVoiceProvider);
-    await ref.read(downloadsProvider.notifier).startDownload(
+    await ref
+        .read(downloadsProvider.notifier)
+        .startDownload(
           DownloadRequest(
             novelName: widget.novel.slug,
             chapterNumber: chapter.chapterNumber,
@@ -224,19 +222,80 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
 
   // ---- Build ----
 
+  /// Owner-only, behind the app bar's overflow menu plus a confirmation
+  /// dialog so a novel can't be deleted by an accidental tap. Pops back to
+  /// the library with `true` so it refreshes.
+  Future<void> _confirmAndDeleteNovel() async {
+    final novel = widget.novel;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete novel?'),
+        content: Text(
+          '"${novel.title}" will be removed from your library. '
+          'This only deletes the copy you uploaded and can\'t be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    String? error;
+    try {
+      if (!await novelApi.deleteNovel(novel.slug)) error = '';
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      error = data is Map ? (data['detail'] as String? ?? '') : '';
+    } catch (_) {
+      error = '';
+    }
+    if (!mounted) return;
+    if (error != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error.isNotEmpty ? error : 'Could not delete "${novel.title}".',
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Don't keep narrating a novel that no longer exists.
+    if (ref.read(audioStateProvider).novel?.slug == novel.slug) {
+      await ref.read(playbackCoordinatorProvider).stop();
+    }
+    ref.read(progressProvider.notifier).refresh(force: true);
+    messenger.showSnackBar(
+      SnackBar(content: Text('Deleted "${novel.title}".')),
+    );
+    if (mounted) context.pop(true);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Narrowed to this novel's own entry — progressProvider is a global
     // map across every novel, so without this any *other* novel's progress
     // update (e.g. from a background refresh while this screen happens to
     // be open) rebuilt this whole chapter list.
-    final lastChapter =
-        ref.watch(progressProvider.select((m) => m[widget.novel.slug]));
+    final lastChapter = ref.watch(
+      progressProvider.select((m) => m[widget.novel.slug]),
+    );
     // Only `.items` is read in this build — `isLoading`/`active` changing
     // (e.g. a different chapter's download progressing) shouldn't rebuild
     // the whole list.
-    final downloadItems =
-        ref.watch(downloadsProvider.select((s) => s.items));
+    final downloadItems = ref.watch(downloadsProvider.select((s) => s.items));
 
     final chapters = _pageCache[_currentPage] ?? const <Chapter>[];
 
@@ -249,6 +308,26 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: _onRefreshTapped,
           ),
+          if (widget.novel.isOwner)
+            PopupMenuButton<String>(
+              tooltip: 'More options',
+              onSelected: (v) {
+                if (v == 'delete') _confirmAndDeleteNovel();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.delete_outline, color: AppColors.error),
+                    title: Text(
+                      'Delete novel',
+                      style: TextStyle(color: AppColors.error),
+                    ),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
       body: Stack(
@@ -260,7 +339,8 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
                   chapterNumber: lastChapter,
                   chapterTitle: _resolveChapterTitle(lastChapter),
                   onTap: () {
-                    final chapter = _findChapter(lastChapter) ??
+                    final chapter =
+                        _findChapter(lastChapter) ??
                         Chapter(
                           chapterNumber: lastChapter,
                           chapterTitle: 'Chapter $lastChapter',
