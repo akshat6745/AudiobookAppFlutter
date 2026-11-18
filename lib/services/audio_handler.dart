@@ -31,6 +31,24 @@ bool isNearParagraphEnd({
   return (duration - position) <= kNearParagraphEndThreshold;
 }
 
+/// Whether a completion signal may advance past [currentIndex].
+///
+/// The player still holds the *previous* paragraph's (completed) source until
+/// [AudiobookHandler.playParagraph] swaps it, and any state event in that
+/// window (e.g. the pause that silences it) re-reports `completed`. Only a
+/// source that belongs to [currentIndex] ([loadedIndex]) may advance, and
+/// only once per paragraph ([lastCompletedIndex]) — otherwise one finished
+/// paragraph skips two ahead.
+@visibleForTesting
+bool shouldAutoAdvance({
+  required int? currentIndex,
+  required int? loadedIndex,
+  required int? lastCompletedIndex,
+}) =>
+    currentIndex != null &&
+    loadedIndex == currentIndex &&
+    lastCompletedIndex != currentIndex;
+
 /// Decides how to resume when a transient interruption ends.
 ///
 /// Keyed on *intent* ([wantsPlayback]) rather than the player's momentary
@@ -224,6 +242,9 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     _loadsInFlight++;
     try {
       _currentIndex = paragraphIndex;
+      // The player's source no longer matches _currentIndex until
+      // setAudioSource below succeeds; this blocks its stale `completed`.
+      _loadedIndex = null;
       _lastCompletedIndex = null;
       _wantsPlayback = true;
       _emitPlaybackState(isLoading: true);
@@ -267,7 +288,6 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       final uri = (audioUri.startsWith('data:') || audioUri.startsWith('http'))
           ? Uri.parse(audioUri)
           : Uri.file(audioUri);
-      _loadedIndex = null;
       await _player.setAudioSource(AudioSource.uri(uri));
 
       if (!_isCurrent(gen, paragraphIndex)) return false;
@@ -592,7 +612,11 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// interruption). Guarded by [_lastCompletedIndex] so it can never fire
   /// twice for the same paragraph.
   Future<void> _triggerAutoAdvance() async {
-    if (_currentIndex == null || _lastCompletedIndex == _currentIndex) {
+    if (!shouldAutoAdvance(
+      currentIndex: _currentIndex,
+      loadedIndex: _loadedIndex,
+      lastCompletedIndex: _lastCompletedIndex,
+    )) {
       return;
     }
     _lastCompletedIndex = _currentIndex;

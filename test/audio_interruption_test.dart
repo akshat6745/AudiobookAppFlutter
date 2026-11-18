@@ -139,4 +139,52 @@ void main() {
       );
     });
   });
+
+  group('shouldAutoAdvance', () {
+    test('advances when the loaded source is the current paragraph', () {
+      expect(
+        shouldAutoAdvance(
+          currentIndex: 10,
+          loadedIndex: 10,
+          lastCompletedIndex: null,
+        ),
+        isTrue,
+      );
+    });
+
+    test('ignores the previous paragraph completing while the next loads', () {
+      // Paragraph 10 finished and advanced to 11; the player still reports
+      // 10's completed source. Advancing here would skip to 12.
+      expect(
+        shouldAutoAdvance(
+          currentIndex: 11,
+          loadedIndex: null,
+          lastCompletedIndex: null,
+        ),
+        isFalse,
+      );
+    });
+
+    test('advances only once per paragraph', () {
+      expect(
+        shouldAutoAdvance(
+          currentIndex: 10,
+          loadedIndex: 10,
+          lastCompletedIndex: 10,
+        ),
+        isFalse,
+      );
+    });
+
+    test('does nothing without a current paragraph', () {
+      expect(
+        shouldAutoAdvance(
+          currentIndex: null,
+          loadedIndex: null,
+          lastCompletedIndex: null,
+        ),
+        isFalse,
+      );
+    });
+  });
 }
