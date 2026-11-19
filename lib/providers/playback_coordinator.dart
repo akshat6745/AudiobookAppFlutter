@@ -9,6 +9,7 @@ import '../services/audio_handler.dart';
 import '../services/chapter_api.dart';
 import '../services/novel_api.dart';
 import '../services/offline_content_service.dart';
+import '../services/tts/hindi_voices.dart';
 import '../widget/audiobook_home_widget.dart';
 import 'audio_providers.dart';
 import 'last_position_provider.dart';
@@ -123,8 +124,10 @@ class PlaybackCoordinator {
 
       final content = initialContent ?? await _resolveContent(novel, chapter);
       // Client-side convention: content[0] is the chapter title.
-      final titleLine =
-          'Chapter ${chapter.chapterNumber}: ${chapter.chapterTitle}';
+      final titleLine = chapterTitleLine(
+        chapter.chapterNumber,
+        chapter.chapterTitle,
+      );
       prepared = [titleLine, ...content];
       _ref
           .read(savedAudioTargetProvider.notifier)

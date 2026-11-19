@@ -4,6 +4,7 @@ import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../services/audio_cache_manager.dart';
 import '../services/audio_handler.dart';
+import '../services/tts/hindi_voices.dart';
 
 /// Default online (edge-tts) narrator/dialogue voices — also the fallback
 /// applied whenever the active engine resolves to online but the persisted
@@ -16,6 +17,10 @@ final narratorVoiceProvider =
     StateProvider<String>((_) => kOnlineDefaultNarratorVoice);
 final dialogueVoiceProvider =
     StateProvider<String>((_) => kOnlineDefaultDialogueVoice);
+
+/// Voice for Hindi (Devanagari) paragraphs — used for both narration and
+/// dialogue, independent of the English voice choices above.
+final hindiVoiceProvider = StateProvider<String>((_) => kDefaultHindiVoice);
 
 final audioCacheProvider = Provider<AudioCacheManager>((ref) {
   final narrator = ref.watch(narratorVoiceProvider);

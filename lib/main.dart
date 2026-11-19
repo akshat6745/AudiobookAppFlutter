@@ -17,6 +17,7 @@ import 'services/audio_handler.dart';
 import 'services/auth_interceptor.dart';
 import 'services/session_store.dart';
 import 'services/storage.dart';
+import 'services/tts/hindi_voices.dart';
 import 'services/tts/kokoro_voices.dart';
 import 'services/tts/remote_tts_engine.dart';
 import 'services/tts/tts_engine.dart';
@@ -178,7 +179,14 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
   Future<void> _restoreVoicePrefs() async {
     final storedNarrator = await Storage.getString(StorageKeys.narratorVoice);
     final storedDialogue = await Storage.getString(StorageKeys.dialogueVoice);
+    final storedHindi = await Storage.getString(StorageKeys.hindiVoice);
     if (!mounted) return;
+
+    if (storedHindi != null && isHindiVoice(storedHindi)) {
+      ref.read(hindiVoiceProvider.notifier).state = storedHindi;
+      await ref.read(audioCacheProvider).updateHindiVoice(storedHindi);
+      if (!mounted) return;
+    }
 
     if (storedNarrator != null || storedDialogue != null) {
       final String narrator = storedNarrator ?? ref.read(narratorVoiceProvider);
@@ -204,6 +212,10 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
     });
     ref.listenManual(dialogueVoiceProvider, (prev, next) {
       Storage.setString(StorageKeys.dialogueVoice, next);
+    });
+    ref.listenManual(hindiVoiceProvider, (prev, next) {
+      Storage.setString(StorageKeys.hindiVoice, next);
+      ref.read(audioCacheProvider).updateHindiVoice(next);
     });
   }
 

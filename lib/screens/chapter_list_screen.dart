@@ -12,6 +12,7 @@ import '../providers/download_providers.dart';
 import '../providers/progress_providers.dart';
 import '../router.dart';
 import '../services/chapter_api.dart';
+import '../services/tts/hindi_voices.dart';
 import '../services/novel_api.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chapter_list/chapter_list_body.dart';
@@ -206,8 +207,14 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   }
 
   Future<void> _startDownload(Chapter chapter) async {
-    final narrator = ref.read(narratorVoiceProvider);
-    final dialogue = ref.read(dialogueVoiceProvider);
+    // Hindi chapters are generated with the Hindi voice for both roles.
+    final hindi = isMostlyDevanagari(chapter.chapterTitle);
+    final narrator = hindi
+        ? ref.read(hindiVoiceProvider)
+        : ref.read(narratorVoiceProvider);
+    final dialogue = hindi
+        ? ref.read(hindiVoiceProvider)
+        : ref.read(dialogueVoiceProvider);
     await ref
         .read(downloadsProvider.notifier)
         .startDownload(

@@ -6,6 +6,7 @@ import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/tts_engine_provider.dart';
 import '../providers/voice_preferences_provider.dart';
+import '../services/tts/hindi_voices.dart';
 import '../services/tts/kokoro_voices.dart';
 import '../services/tts/remote_tts_engine.dart';
 import '../services/tts/sherpa_onnx_tts_engine.dart';
@@ -85,6 +86,10 @@ class NowPlayingModal extends ConsumerWidget {
             const _SectionLabel(label: 'Dialogue voice'),
             const SizedBox(height: 8),
             const _VoiceChips(role: _VoiceRole.dialogue),
+            const SizedBox(height: 20),
+            const _SectionLabel(label: 'Hindi voice'),
+            const SizedBox(height: 8),
+            const _HindiVoiceChips(),
           ],
         ),
       ),
@@ -497,6 +502,30 @@ class _SectionLabel extends StatelessWidget {
         fontWeight: FontWeight.w600,
         color: AppColors.textMuted,
       ),
+    );
+  }
+}
+
+/// Voice for Hindi (Devanagari) books — used for narration and dialogue.
+/// Always an online voice: the on-device model only speaks English.
+class _HindiVoiceChips extends ConsumerWidget {
+  const _HindiVoiceChips();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(hindiVoiceProvider);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final v in kHindiVoices)
+          ChoiceChip(
+            label: Text('${v.name} · ${v.gender}'),
+            selected: current == v.id,
+            onSelected: (_) =>
+                ref.read(hindiVoiceProvider.notifier).state = v.id,
+          ),
+      ],
     );
   }
 }

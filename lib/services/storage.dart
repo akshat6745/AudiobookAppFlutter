@@ -29,6 +29,7 @@ class StorageKeys {
   static const widgetPendingAction = 'widget_pending_action';
   static const narratorVoice = 'pref_narrator_voice';
   static const dialogueVoice = 'pref_dialogue_voice';
+  static const hindiVoice = 'pref_hindi_voice';
   static const playbackSpeed = 'pref_playback_speed';
   static const lastPlayingState = 'last_playing_state';
   static const favoriteVoiceIds = 'pref_favorite_voice_ids';

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/paragraph_audio.dart';
 import 'offline_content_service.dart';
 import 'saved_chapter_audio.dart';
+import 'tts/hindi_voices.dart';
 import 'tts/remote_tts_engine.dart';
 import 'tts/tts_engine.dart';
 
@@ -52,6 +53,7 @@ class AudioCacheManager {
   final Map<_CacheKey, Completer<void>> _activeRequests = {};
   String _narratorVoice;
   String _dialogueVoice;
+  String _hindiVoice = kDefaultHindiVoice;
   final AudioCacheConfig _config;
 
   String? _currentNovelName;
@@ -67,6 +69,11 @@ class AudioCacheManager {
   _OfflineBundle? _offlineCache;
 
   TtsEngine _engine;
+
+  /// Hindi paragraphs always use the online engine (the on-device Kokoro
+  /// model is English-only). Created lazily, only when the active engine
+  /// isn't already the remote one; injectable for tests.
+  TtsEngine? _hindiEngine;
   bool _useSavedAudio = false;
   final SavedChapterAudio _savedAudio;
 
@@ -86,11 +93,13 @@ class AudioCacheManager {
     required String dialogueVoice,
     AudioCacheConfig config = const AudioCacheConfig(),
     TtsEngine? engine,
+    TtsEngine? hindiEngine,
     Directory? cacheDirOverride,
     SavedChapterAudio? savedAudio,
   })  : _narratorVoice = narratorVoice,
         _dialogueVoice = dialogueVoice,
         _engine = engine ?? RemoteTtsEngine(),
+        _hindiEngine = hindiEngine,
         _savedAudio = savedAudio ?? SavedChapterAudio(),
         _config = config,
         _cacheDirOverride = cacheDirOverride;
@@ -119,6 +128,13 @@ class AudioCacheManager {
     if (_narratorVoice == narrator && _dialogueVoice == dialogue) return;
     _narratorVoice = narrator;
     _dialogueVoice = dialogue;
+    await clearCache();
+  }
+
+  /// Update the Hindi voice. Clears the cache when it actually changes.
+  Future<void> updateHindiVoice(String voice) async {
+    if (_hindiVoice == voice) return;
+    _hindiVoice = voice;
     await clearCache();
   }
 
@@ -394,11 +410,16 @@ class AudioCacheManager {
 
     if (gen != _generation) return;
 
-    // 2. On-device (Kokoro) or remote TTS via the active engine.
-    final audio = await _engine.synthParagraph(
+    // 2. On-device (Kokoro) or remote TTS via the active engine. Hindi
+    //    paragraphs use the Hindi voice for both roles, always online.
+    final hindi = isMostlyDevanagari(text);
+    final engine = hindi && _engine is! RemoteTtsEngine
+        ? (_hindiEngine ??= RemoteTtsEngine())
+        : _engine;
+    final audio = await engine.synthParagraph(
       text: text,
-      paragraphVoice: _narratorVoice,
-      dialogueVoice: _dialogueVoice,
+      paragraphVoice: hindi ? _hindiVoice : _narratorVoice,
+      dialogueVoice: hindi ? _hindiVoice : _dialogueVoice,
     );
 
     if (gen != _generation) return; // discard — session moved on mid-synthesis
