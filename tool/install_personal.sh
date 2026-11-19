@@ -7,7 +7,7 @@ cd "${0:A:h}/.."
 if ! command -v flutter >/dev/null; then
   brew install --cask flutter          # ~1.5 GB download, one time
 fi
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"  # brew install openjdk@17
 flutter config --jdk-dir "$JAVA_HOME" >/dev/null
 flutter config --android-sdk "$HOME/Library/Android/sdk" >/dev/null
 
