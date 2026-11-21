@@ -43,6 +43,54 @@ injects both via `ProviderScope(overrides: [audioCacheProvider.overrideWithValue
 - See `lib/services/tts/README.md` and `TTS_ENGINE_RECOMMENDATION.md` for the
   full engine comparison/rationale (Kokoro chosen over Piper/Coqui XTTS/StyleTTS2/MeloTTS).
 
+### Hindi narration (`lib/services/tts/hindi_voices.dart`)
+
+- Detection is per paragraph: `isMostlyDevanagari(text)` (Devanagari letters >
+  Latin letters; danda `।॥` and Devanagari digits don't count).
+- `AudioCacheManager._loadInternal` step 2: Hindi paragraphs use
+  `hindiVoiceProvider` (default `hi-IN-SwaraNeural`, or `hi-IN-MadhurNeural`)
+  for **both** narrator and dialogue, and always the online engine
+  (`_hindiEngine`, injectable for tests). Kokoro `kokoro-en-v0_19` is English-only.
+- The backend forwards any edge-tts voice name, so Hindi needs **no backend
+  change**. The backend's `/tts-voices` list is still English-only, so Hindi
+  voices are hard-coded in the app (`kHindiVoices`), chosen in
+  `now_playing_modal.dart` → "Hindi voice", persisted under `StorageKeys.hindiVoice`.
+- `chapterTitleLine()` builds `content[0]`: "Chapter N: Title" for English,
+  the bare title for Hindi. Used by both `PlaybackCoordinator.loadChapter` and
+  `ReaderScreen._titleLine` — keep them on the same helper.
+- Chapter downloads pick the Hindi voice when the chapter title is Devanagari.
+- Known: the first Hindi paragraph took ~30s to start and one ~18s gap was seen
+  between paragraphs (2026-11-21); edge-tts itself takes ~2s per paragraph, so
+  the delay is in the app/backend pipeline. Not yet diagnosed.
+
+### Auto-advance guard (`audio_handler.dart`)
+
+`shouldAutoAdvance(currentIndex, loadedIndex, lastCompletedIndex)` — a
+`completed` event may only advance when the loaded source belongs to
+`_currentIndex`. `playParagraph` sets `_loadedIndex = null` on entry, because
+the previous paragraph's completed source re-reports `completed` when it is
+paused; without the guard, one finished paragraph skipped two ahead.
+
+### Library deletion
+
+- Owner-only (`Novel.isOwner`). Single delete: chapter list ⋮ → "Delete novel"
+  (pops `true` so the library refreshes). Bulk: long-press a card in
+  `novel_list_screen.dart` to enter selection mode; failed deletes stay selected.
+- Deleting the novel that is currently playing stops playback.
+
+### Build, signing, Google sign-in
+
+- Build + install: `zsh tool/install_personal.sh` — Homebrew `openjdk@17`
+  (Android Studio is not installed), reads `GOOGLE_CLIENT_ID` (the **Web**
+  client ID) from `../AudioBookPython/.env` as `--dart-define=GOOGLE_SERVER_CLIENT_ID`,
+  installs with `adb install --user 0` (personal profile only; user 10 is the work profile).
+- Local builds are signed with `~/.android/debug.keystore`, SHA-1
+  `94:AE:3E:B5:97:81:D5:97:D7:F3:C6:9F:8F:2B:BE:C7:46:A4:10:4F`, which is
+  registered for package `com.speakingbooks.app` in the Android OAuth client of
+  GCP project `924259053419`. Losing that keystore breaks Google sign-in.
+- Flutter is pinned to **3.41.x** (`/opt/homebrew/share/flutter` checked out at
+  tag 3.41.9). 3.50+ requires Gradle 9.3.1 and fails on this project; don't `brew upgrade flutter`.
+
 ---
 
 ## Critical Invariants

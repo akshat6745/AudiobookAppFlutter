@@ -2,6 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Start here (saves tokens)
+
+1. `.ai-context/CODE_INDEX.md` — one line per `lib/` file and a "where to look for X" table.
+2. `.ai-context/CONTEXT.md` — architecture, invariants, Hindi narration, build/signing.
+3. `.ai-context/CHANGES.md` — dated log of recent changes.
+Backend: `../AudioBookPython/CLAUDE.md` (the local backend checkout is **not** the deployed code).
+
 ## Project
 
 Flutter audiobook reader with paragraph-level TTS playback. This is a port of a React Native app (`audiobook-mobile`) — see `FEATURES.md` for the full feature spec / porting blueprint, including the exhaustive endpoint list, data-model invariants, and the "what we're explicitly NOT porting" section (RNTP workarounds, completion polling, operationLock flags — all unnecessary under `just_audio` + `audio_service`).
@@ -13,12 +20,15 @@ flutter pub get                      # install deps
 flutter run                          # debug run (auto-detects device)
 flutter run -d <device-id>           # target a specific device (`flutter devices` to list)
 flutter analyze                      # lint (rules via analysis_options.yaml → flutter_lints)
-flutter test                         # run tests (test/ is currently empty)
+flutter test                         # run tests (125 tests in test/)
 flutter test test/path/to_test.dart  # single test file
 flutter test --name "pattern"        # filter by test name
 flutter build apk                    # release APK
 flutter build ios                    # iOS release
+zsh tool/install_personal.sh         # release build + install to the personal Android profile only (--user 0)
 ```
+
+Builds need `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web client id>` for Google sign-in (the install script reads it from `../AudioBookPython/.env`). Flutter is pinned to 3.41.x and Java is Homebrew `openjdk@17` — see `.ai-context/CONTEXT.md` → "Build, signing, Google sign-in".
 
 SDK constraint: Dart `^3.11.5` (see `pubspec.yaml`). Backend base URL is hardcoded in `lib/services/api_client.dart` (`apiBaseUrl`).
 

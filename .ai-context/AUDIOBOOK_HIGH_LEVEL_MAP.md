@@ -54,6 +54,15 @@ flowchart TB
 
 ## 2. Repository & Worktree Map
 
+> [!WARNING]
+> **Current Mac (checked 2026-11-21):** repos live under `~/Downloads/Projects/`
+> (`AudiobookAppFlutter`, `AudioBookPython`, `audiobook-mobile`, `audiobook-web`,
+> `audiobook-pipeline`). None of the worktrees in the table below exist here; the
+> single `AudioBookPython` checkout is on `student-tts-r2-worker`. The deployed
+> branch `r2-player-api` exists only on GitHub (`git ls-remote --heads origin`), so
+> local backend code may not match production (e.g. it lacks `DELETE /novel/{slug}`).
+> `gcloud` is not installed on this Mac. The table below describes the old machine.
+
 All repositories live under `/Users/aaggarwal/Desktop/Projects/`. The Python backend uses **Git worktrees** so production deployments, distributed GPU workers, and experimental training pipelines remain isolated.
 
 | Directory | Repo / Type | Active Branch | Role & Status |

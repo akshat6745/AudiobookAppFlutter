@@ -114,3 +114,12 @@ Append dated entries when making significant changes. Keep entries terse.
 
 **Removed:**
 - `reader_screen.dart`: Removed now-unused `_findDownload` method (download lookup moved into `downloadsProvider.select` closure).
+
+## 2026-11-18 → 2026-11-21 — Build setup, library delete, double-skip fix, Hindi narration
+
+- Build: local builds via `tool/install_personal.sh` (personal profile only, `adb install --user 0`); Homebrew `openjdk@17`; Flutter pinned to 3.41.9; Google Web client ID passed as `--dart-define`; Android OAuth client re-pointed to `com.speakingbooks.app` + local debug-keystore SHA-1. CI workflow `.github/workflows/build-apk.yml` added (throwaway signing key).
+- `chapter_list_screen.dart`: novel delete moved from the library card to the ⋮ menu (owner only).
+- `novel_list_screen.dart`: long-press multi-select + bulk delete; stops playback if the playing novel is deleted.
+- `audio_handler.dart`: `shouldAutoAdvance()` + `_loadedIndex = null` at `playParagraph` entry — fixes skipping two paragraphs (10 → 12) after a stale `completed` event.
+- Hindi narration: new `services/tts/hindi_voices.dart`; `AudioCacheManager` routes Devanagari paragraphs to the online engine with `hindiVoiceProvider`; `chapterTitleLine()` drops "Chapter N:" for Hindi titles; "Hindi voice" chips in the now-playing sheet; Hindi chapter downloads use the Hindi voice. Tests: `test/hindi_narration_test.dart`.
+- Content: Hindi Valmiki Ramayana uploaded (653 chapters). Its EPUB was produced from a broken-encoding PDF by `../AudioBookPython/tools/pdf_text_repair/`.
