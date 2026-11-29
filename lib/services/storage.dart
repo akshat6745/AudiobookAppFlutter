@@ -36,4 +36,5 @@ class StorageKeys {
   static const recentVoiceIds = 'pref_recent_voice_ids';
   static const ttsMode = 'pref_tts_mode';
   static const readerSettings = 'pref_reader_settings';
+  static const bookVoices = 'pref_book_voices';
 }

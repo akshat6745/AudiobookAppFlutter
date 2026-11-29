@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'providers/audio_providers.dart';
+import 'providers/book_voices_provider.dart';
 import 'providers/auth_providers.dart';
 import 'providers/playback_coordinator.dart';
 import 'providers/progress_providers.dart';
@@ -209,11 +210,25 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
     if (!mounted) return;
     _reconcileVoicesForEngine(engine);
 
+    // Any voice change while a book is loaded is also remembered for that
+    // book (voice casting); the coordinator re-applies it on the next load.
+    void rememberForLoadedBook() {
+      final slug = ref.read(audioStateProvider).novel?.slug;
+      if (slug == null) return;
+      ref.read(bookVoicesProvider.notifier).remember(
+            slug,
+            ref.read(narratorVoiceProvider),
+            ref.read(dialogueVoiceProvider),
+          );
+    }
+
     ref.listenManual(narratorVoiceProvider, (prev, next) {
       Storage.setString(StorageKeys.narratorVoice, next);
+      rememberForLoadedBook();
     });
     ref.listenManual(dialogueVoiceProvider, (prev, next) {
       Storage.setString(StorageKeys.dialogueVoice, next);
+      rememberForLoadedBook();
     });
     ref.listenManual(hindiVoiceProvider, (prev, next) {
       Storage.setString(StorageKeys.hindiVoice, next);

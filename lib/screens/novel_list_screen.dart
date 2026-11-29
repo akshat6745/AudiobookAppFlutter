@@ -7,20 +7,13 @@ import 'package:go_router/go_router.dart';
 import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../providers/audio_providers.dart';
-import '../providers/auth_providers.dart';
+import '../providers/library_provider.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
 import '../services/novel_api.dart';
 import '../router.dart';
 import '../theme/app_theme.dart';
 import '../widgets/book_cover.dart';
-
-final _novelsFutureProvider = FutureProvider.autoDispose<List<Novel>>((ref) {
-  // Still watches auth so the list refetches on sign-in/out; the backend
-  // scopes the library to the access token, not to a username we send.
-  ref.watch(authProvider).user;
-  return novelApi.getAllNovels();
-});
 
 class NovelListScreen extends ConsumerStatefulWidget {
   const NovelListScreen({super.key});
@@ -108,7 +101,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
         ..addAll(failed.map((n) => n.slug));
     });
     if (deleted.isNotEmpty) {
-      ref.invalidate(_novelsFutureProvider);
+      ref.invalidate(libraryNovelsProvider);
       ref.read(progressProvider.notifier).refresh(force: true);
     }
     _showMessage(
@@ -168,7 +161,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
             ? response.message
             : '"${response.title}" was added to your library.',
       );
-      ref.invalidate(_novelsFutureProvider);
+      ref.invalidate(libraryNovelsProvider);
     } on DioException catch (e) {
       if (!mounted) return;
       final detail = e.response?.data is Map
@@ -220,7 +213,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(_novelsFutureProvider);
+    final async = ref.watch(libraryNovelsProvider);
     final progress = ref.watch(progressProvider);
     final novels = async.valueOrNull ?? const <Novel>[];
 
@@ -299,7 +292,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                   body: 'Check your connection and try again. Downloaded '
                       'chapters still play from the Downloads tab.',
                   action: FilledButton(
-                    onPressed: () => ref.invalidate(_novelsFutureProvider),
+                    onPressed: () => ref.invalidate(libraryNovelsProvider),
                     child: const Text('Try again'),
                   ),
                 ),
@@ -342,7 +335,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                       // Pull-to-refresh on the novel list also forces a
                       // progress refresh so badges update immediately.
                       await Future.wait([
-                        ref.refresh(_novelsFutureProvider.future),
+                        ref.refresh(libraryNovelsProvider.future),
                         ref
                             .read(progressProvider.notifier)
                             .refresh(force: true),
@@ -379,7 +372,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                               extra: n,
                             );
                             if (deleted == true && mounted) {
-                              ref.invalidate(_novelsFutureProvider);
+                              ref.invalidate(libraryNovelsProvider);
                             }
                           },
                         );

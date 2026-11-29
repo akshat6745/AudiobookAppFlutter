@@ -4,6 +4,18 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-11-30 — Book page, per-book voices, grouped downloads, read ticks/up next, saved passages
+
+- `widgets/chapter_list/book_header.dart`: cover, author, description (expandable, HTML stripped), progress, Resume/Start listening (opens reader + starts audio at the server position), Download next 5, Saved passages. Rendered as the first item of `ChapterListBody` (scrolls with the list). `continue_reading_card.dart` removed.
+- `providers/book_voices_provider.dart` (`StorageKeys.bookVoices`): narrator/dialogue remembered per novel; saved from the voice listeners in `main.dart` while a book is loaded; applied in `PlaybackCoordinator._applyBookVoices` during `loadChapter` (after the audio state names the novel, only if compatible with the resolved engine, via `updateVoices`).
+- `providers/library_provider.dart`: public `libraryNovelsProvider` (was private in the library screen); Downloads uses it for titles/covers.
+- Downloads grouped by book (most recent first), "Remove all for this book".
+- Chapter tiles: ✓ for chapters before the current one. Reader ends with an "Up next" card (or end-of-book note).
+- Saved passages: `models/saved_passage.dart`, `services/passages_api.dart`, `providers/passages_provider.dart` (server only), `widgets/passages.dart` (long-press actions: listen / save / share as image / copy; quote card via RepaintBoundary + share_plus; saved list sheet). Saved paragraphs get a faint accent bar in the reader. Backend: `/user/passages` on branch `progress-paragraph` + `sql/add_saved_passages.sql`.
+- New dep: `share_plus` (native — needs a full rebuild, not hot reload).
+- Tests: `test/book_voices_and_passages_test.dart` (5).
+
+
 ## 2026-11-29 — Reading position lives only on the server (paragraph level)
 
 - Removed `last_position_provider.dart` (device-local positions); `main.dart` deletes the old `last_positions` key on start.

@@ -16,7 +16,8 @@ import '../services/tts/hindi_voices.dart';
 import '../services/novel_api.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chapter_list/chapter_list_body.dart';
-import '../widgets/chapter_list/continue_reading_card.dart';
+import '../widgets/chapter_list/book_header.dart';
+import '../widgets/passages.dart';
 import '../widgets/chapter_list/jump_to_page_dialog.dart';
 import '../widgets/chapter_list/pagination_bar.dart';
 import '../widgets/global_mini_player.dart';
@@ -53,6 +54,8 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   /// (briefly reporting offset 0) and clobbers the saved offset before
   /// our restore frame callback runs.
   bool _suppressOffsetPersist = false;
+
+  bool _downloadingNext = false;
 
   @override
   void initState() {
@@ -227,6 +230,84 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
         );
   }
 
+  /// Where "Listen" starts: the server's position, else the first chapter.
+  (Chapter, int) _listenTarget(ReadingPosition? pos) {
+    if (pos != null) {
+      final chapter = _findChapter(pos.chapter) ??
+          Chapter(
+              chapterNumber: pos.chapter,
+              chapterTitle: 'Chapter ${pos.chapter}');
+      return (chapter, pos.paragraph ?? 0);
+    }
+    final all = _allLoadedChapters();
+    final first = all.isNotEmpty
+        ? all.first
+        : const Chapter(chapterNumber: 1, chapterTitle: 'Chapter 1');
+    return (first, 0);
+  }
+
+  /// Read-along: open the text at the position and start the voice there.
+  Future<void> _listen(ReadingPosition? pos) async {
+    final (chapter, paragraph) = _listenTarget(pos);
+    _openReader(chapter, startParagraph: paragraph);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(playbackCoordinatorProvider).playChapterParagraph(
+            novel: widget.novel,
+            chapter: chapter,
+            paragraphIndex: paragraph,
+          );
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text("Couldn't start playback. Check your connection."),
+      ));
+    }
+  }
+
+  /// Downloads up to five chapters from the current one onward that aren't
+  /// already on the phone.
+  Future<void> _downloadNext(ReadingPosition? pos) async {
+    if (_downloadingNext) return;
+    final start = _listenTarget(pos).$1.chapterNumber;
+    final total = widget.novel.chapterCount;
+    final have = {
+      for (final d in ref.read(downloadsProvider).items)
+        if (d.novelName == widget.novel.slug &&
+            d.status != DownloadStatusValue.error)
+          d.chapterNumber,
+    };
+    final targets = <int>[];
+    for (var n = start; targets.length < 5; n++) {
+      if (total != null && n > total) break;
+      if (n > start + 50) break; // safety: don't scan forever
+      if (!have.contains(n)) targets.add(n);
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    if (targets.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('The next chapters are already downloaded.')));
+      return;
+    }
+    setState(() => _downloadingNext = true);
+    var failed = 0;
+    for (final n in targets) {
+      try {
+        await _startDownload(_findChapter(n) ??
+            Chapter(chapterNumber: n, chapterTitle: 'Chapter $n'));
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _downloadingNext = false);
+    final ok = targets.length - failed;
+    messenger.showSnackBar(SnackBar(
+      content: Text(failed == 0
+          ? 'Downloaded chapters ${targets.first}–${targets.last}.'
+          : 'Downloaded $ok of ${targets.length}. Try again for the rest.'),
+    ));
+  }
+
   // ---- Build ----
 
   /// Owner-only, behind the app bar's overflow menu plus a confirmation
@@ -309,7 +390,8 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.novel.title),
+        // The header carries the title; keep the bar quiet.
+        title: const SizedBox.shrink(),
         actions: [
           IconButton(
             tooltip: 'Refresh progress',
@@ -342,21 +424,6 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
         children: [
           Column(
             children: [
-              if (lastChapter != null)
-                ContinueReadingCard(
-                  paragraph: position?.paragraph,
-                  chapterNumber: lastChapter,
-                  chapterTitle: _resolveChapterTitle(lastChapter),
-                  onTap: () {
-                    final chapter =
-                        _findChapter(lastChapter) ??
-                        Chapter(
-                          chapterNumber: lastChapter,
-                          chapterTitle: 'Chapter $lastChapter',
-                        );
-                    _openReader(chapter, startParagraph: position?.paragraph);
-                  },
-                ),
               Expanded(
                 child: ChapterListBody(
                   chapters: chapters,
@@ -369,6 +436,37 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
                   findDownload: (ch) => _findDownload(downloadItems, ch),
                   onPlay: (ch) => _openReader(ch),
                   onDownload: _startDownload,
+                  header: BookHeader(
+                    novel: widget.novel,
+                    position: position,
+                    resumeLabel: () {
+                      final (ch, para) = _listenTarget(position);
+                      final title = _resolveChapterTitle(ch.chapterNumber);
+                      // A title that is itself a "Chapter N" heading (the
+                      // book's own numbering, which differs from the app's
+                      // section number) only adds confusion here.
+                      final base = RegExp(r'^\s*chapter\b',
+                                  caseSensitive: false)
+                              .hasMatch(title)
+                          ? 'Chapter ${ch.chapterNumber}'
+                          : 'Chapter ${ch.chapterNumber} · $title';
+                      return para > 0 ? '$base · paragraph $para' : base;
+                    }(),
+                    onListen: () => _listen(position),
+                    onDownloadNext: () => _downloadNext(position),
+                    downloadingNext: _downloadingNext,
+                    onShowPassages: () => showSavedPassagesSheet(
+                      context,
+                      novel: widget.novel,
+                      onOpen: (p) => _openReader(
+                        _findChapter(p.chapterNumber) ??
+                            Chapter(
+                                chapterNumber: p.chapterNumber,
+                                chapterTitle: 'Chapter ${p.chapterNumber}'),
+                        startParagraph: p.readerIndex,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               PaginationBar(

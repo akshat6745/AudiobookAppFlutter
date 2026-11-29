@@ -22,7 +22,11 @@ class ChapterListBody extends StatelessWidget {
     required this.findDownload,
     required this.onPlay,
     required this.onDownload,
+    this.header,
   });
+
+  /// Book header; scrolls with the list as its first item.
+  final Widget? header;
 
   final List<Chapter> chapters;
   final bool isLoading;
@@ -35,13 +39,21 @@ class ChapterListBody extends StatelessWidget {
   final void Function(Chapter) onPlay;
   final Future<void> Function(Chapter) onDownload;
 
+  /// Non-list states still show the header above them.
+  Widget _withHeader(Widget child) => header == null
+      ? child
+      : ListView(
+          controller: scrollController,
+          children: [header!, SizedBox(height: 240, child: child)],
+        );
+
   @override
   Widget build(BuildContext context) {
     if (isLoading && chapters.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return _withHeader(const Center(child: CircularProgressIndicator()));
     }
     if (error != null && chapters.isEmpty) {
-      return Center(
+      return _withHeader(Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -59,20 +71,25 @@ class ChapterListBody extends StatelessWidget {
             ],
           ),
         ),
-      );
+      ));
     }
     if (chapters.isEmpty) {
-      return const Center(child: Text('No chapters on this page.'));
+      return _withHeader(
+          const Center(child: Text('No chapters on this page.')));
     }
+    final offset = header == null ? 0 : 1;
     return ListView.builder(
       controller: scrollController,
       padding: const EdgeInsets.only(bottom: 8),
-      itemCount: chapters.length,
-      itemBuilder: (_, i) {
-        final ch = chapters[i];
+      itemCount: chapters.length + offset,
+      itemBuilder: (_, rawIndex) {
+        if (rawIndex < offset) return header!;
+        final ch = chapters[rawIndex - offset];
         return ChapterTile(
           chapter: ch,
           isLastRead: lastChapter == ch.chapterNumber,
+          // Chapters before the one you're on count as read.
+          isRead: lastChapter != null && ch.chapterNumber < lastChapter!,
           download: findDownload(ch),
           onPlay: () => onPlay(ch),
           onDownload: () => onDownload(ch),

@@ -11,6 +11,7 @@ class ChapterTile extends StatelessWidget {
     super.key,
     required this.chapter,
     required this.isLastRead,
+    this.isRead = false,
     required this.download,
     required this.onPlay,
     required this.onDownload,
@@ -18,6 +19,7 @@ class ChapterTile extends StatelessWidget {
 
   final Chapter chapter;
   final bool isLastRead;
+  final bool isRead;
   final DownloadedChapter? download;
   final VoidCallback onPlay;
   final VoidCallback onDownload;
@@ -33,9 +35,20 @@ class ChapterTile extends StatelessWidget {
           ? AppColors.primary.withOpacity(0.12)
           : AppColors.cardDark,
       child: ListTile(
+        leading: isRead
+            ? const Icon(Icons.check_circle_rounded,
+                color: AppColors.success, semanticLabel: 'Read')
+            : isLastRead
+                ? const Icon(Icons.play_circle_outline_rounded,
+                    color: AppColors.primary, semanticLabel: 'In progress')
+                : const Icon(Icons.circle_outlined,
+                    color: AppColors.outline, semanticLabel: 'Not started'),
         title: Text(
           'Chapter ${chapter.chapterNumber}',
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: isRead ? AppColors.textMuted : null,
+          ),
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

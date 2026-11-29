@@ -11,6 +11,7 @@ import '../models/novel.dart';
 import '../providers/audio_providers.dart';
 import '../providers/download_providers.dart';
 import '../providers/playback_coordinator.dart';
+import '../providers/passages_provider.dart';
 import '../providers/progress_providers.dart';
 import '../providers/reader_settings_provider.dart';
 import '../providers/tts_engine_provider.dart';
@@ -20,6 +21,7 @@ import '../services/offline_content_service.dart';
 import '../services/tts/hindi_voices.dart';
 import '../theme/app_theme.dart';
 import '../widgets/global_mini_player.dart';
+import '../widgets/passages.dart';
 
 class ReaderScreen extends ConsumerStatefulWidget {
   const ReaderScreen({
@@ -400,6 +402,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       );
     }
     final settings = ref.watch(readerSettingsProvider);
+    // Reader indexes of passages saved in this chapter (server-backed).
+    final savedIndexes = ref.watch(passagesProvider(widget.novel.slug).select(
+        (a) => {
+              for (final p in a.valueOrNull ?? const [])
+                if (p.chapterNumber == _chapter.chapterNumber) p.readerIndex,
+            }));
     final family = settings.serif ? AppText.serifFamily : null;
     final fallback = settings.serif ? AppText.serifFallback : null;
     return NotificationListener<ScrollStartNotification>(
@@ -412,8 +420,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             controller: _scroll,
             padding: const EdgeInsets.fromLTRB(
                 AppSpace.sm, AppSpace.lg, AppSpace.sm, 140),
-            itemCount: _displayContent.length,
+            itemCount: _displayContent.length + 1,
             itemBuilder: (_, index) {
+              if (index == _displayContent.length) return _buildEndOfChapter();
               final key = _itemKeys.putIfAbsent(index, () => GlobalKey());
               _pruneItemKeys(index);
               // Highlight ONLY when the audio state belongs to this chapter
@@ -421,10 +430,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               // playback onto this screen.
               final isActive = isThisChapter && currentIndex == index;
               final isTitle = index == 0;
+              final isSaved = savedIndexes.contains(index);
               return Semantics(
                 key: key,
                 button: true,
-                hint: 'Double tap to listen from here',
+                hint: 'Double tap to listen from here. Long press for '
+                    'save and share.',
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOut,
@@ -438,7 +449,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       left: BorderSide(
                         color: isActive
                             ? AppColors.primary
-                            : Colors.transparent,
+                            : isSaved
+                                ? AppColors.primary.withValues(alpha: 0.35)
+                                : Colors.transparent,
                         width: 3,
                       ),
                     ),
@@ -446,6 +459,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(AppSpace.sm),
                     onTap: () => _onParagraphTap(index),
+                    onLongPress: isTitle
+                        ? null
+                        : () => showParagraphActions(
+                              context,
+                              novel: widget.novel,
+                              chapter: _chapter,
+                              readerIndex: index,
+                              text: _displayContent[index],
+                              onListen: () => _onParagraphTap(index),
+                            ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: AppSpace.md, vertical: AppSpace.sm),
@@ -472,6 +495,78 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             },
           ),
         ),
+      ),
+    );
+  }
+
+  /// Closing card: what comes next, so finishing a chapter has a next step.
+  Widget _buildEndOfChapter() {
+    final next = _adjacentChapter(1);
+    final chaptersKnown = _localChapters.isNotEmpty;
+    if (!chaptersKnown) return const SizedBox(height: AppSpace.xl);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.md, AppSpace.xxl, AppSpace.md, AppSpace.lg),
+      child: Material(
+        color: AppColors.cardDark,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        clipBehavior: Clip.antiAlias,
+        child: next == null
+            ? Padding(
+                padding: const EdgeInsets.all(AppSpace.xl),
+                child: Column(
+                  children: [
+                    const Icon(Icons.auto_stories_rounded,
+                        color: AppColors.primary, size: 32),
+                    const SizedBox(height: AppSpace.md),
+                    Text('You\'ve reached the end of ${widget.novel.title}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              )
+            : InkWell(
+                onTap: () => context.pushReplacement(
+                  '/reader',
+                  extra: ReaderArgs(
+                    novel: widget.novel,
+                    chapter: next,
+                    chapters: _localChapters,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.lg),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('UP NEXT', style: AppText.overline),
+                            const SizedBox(height: AppSpace.xs),
+                            Text('Chapter ${next.chapterNumber}',
+                                style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600)),
+                            if (next.chapterTitle.isNotEmpty &&
+                                next.chapterTitle !=
+                                    'Chapter ${next.chapterNumber}')
+                              Text(next.chapterTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.textMuted)),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.arrow_forward_rounded,
+                          color: AppColors.primary),
+                    ],
+                  ),
+                ),
+              ),
       ),
     );
   }

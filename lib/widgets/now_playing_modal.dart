@@ -92,9 +92,7 @@ class NowPlayingModal extends ConsumerWidget {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 leading: Icon(Icons.record_voice_over_outlined),
                 title: Text('Voices & narration'),
-                subtitle: Text('Narrator, dialogue, Hindi, online/offline',
-                    style: TextStyle(
-                        fontSize: 12, color: AppColors.textMuted)),
+                subtitle: _VoicesSubtitle(),
                 children: [
                   _PresetsRow(),
                   _SectionLabel(label: 'Voice generation'),
@@ -120,6 +118,24 @@ class NowPlayingModal extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Tells the user voice picks stick to the book being played.
+class _VoicesSubtitle extends ConsumerWidget {
+  const _VoicesSubtitle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final title = ref.watch(audioStateProvider.select((s) => s.novel?.title));
+    return Text(
+      title == null
+          ? 'Narrator, dialogue, Hindi, online/offline'
+          : 'Your picks are remembered for $title',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
     );
   }
 }

@@ -11,7 +11,10 @@ import '../services/novel_api.dart';
 import '../services/offline_content_service.dart';
 import '../services/tts/hindi_voices.dart';
 import '../widget/audiobook_home_widget.dart';
+import '../services/tts/kokoro_voices.dart';
+import '../services/tts/remote_tts_engine.dart';
 import 'audio_providers.dart';
+import 'book_voices_provider.dart';
 import 'progress_providers.dart';
 import 'sleep_timer_provider.dart';
 import 'tts_engine_provider.dart';
@@ -168,6 +171,11 @@ class PlaybackCoordinator {
           .read(audioStateProvider.notifier)
           .loadChapter(novel: novel, chapter: chapter, content: prepared);
 
+      // Voice casting: switch to this book's remembered voices before any
+      // audio is generated (after the audio state names the new novel, so
+      // the voice listeners in main.dart file the change under this book).
+      await _applyBookVoices(novel.slug);
+
       // Prepare cache + handler context.
       final cache = _ref.read(audioCacheProvider);
       cache.setContext(novel.slug, chapter.chapterNumber);
@@ -202,6 +210,34 @@ class PlaybackCoordinator {
   }) async {
     await loadChapter(novel: novel, chapter: chapter, initialContent: content);
     await playParagraph(paragraphIndex);
+  }
+
+  /// Applies the voices remembered for [slug], if any, and only when they
+  /// belong to the engine that will actually synthesize (a Kokoro id sent to
+  /// the online engine fails the request). Goes through
+  /// `AudioCacheManager.updateVoices` so stale audio is invalidated.
+  Future<void> _applyBookVoices(String slug) async {
+    final voices = _ref.read(bookVoicesProvider.notifier);
+    await voices.ready;
+    final saved = _ref.read(bookVoicesProvider)[slug];
+    if (saved == null) return;
+    final engine = _ref.read(activeTtsEngineProvider).valueOrNull;
+    if (engine == null) return;
+    final isOnline = engine is RemoteTtsEngine;
+    if (KokoroVoices.isKokoro(saved.narrator) == isOnline ||
+        KokoroVoices.isKokoro(saved.dialogue) == isOnline) {
+      return;
+    }
+    final narrator = _ref.read(narratorVoiceProvider.notifier);
+    final dialogue = _ref.read(dialogueVoiceProvider.notifier);
+    if (narrator.state == saved.narrator && dialogue.state == saved.dialogue) {
+      return;
+    }
+    narrator.state = saved.narrator;
+    dialogue.state = saved.dialogue;
+    await _ref
+        .read(audioCacheProvider)
+        .updateVoices(saved.narrator, saved.dialogue);
   }
 
   Future<ChapterContent> _resolveContent(Novel novel, Chapter chapter) async {

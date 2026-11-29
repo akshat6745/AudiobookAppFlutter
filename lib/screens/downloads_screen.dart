@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,10 +7,14 @@ import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
 import '../providers/download_providers.dart';
+import '../providers/library_provider.dart';
 import '../router.dart';
 import '../services/offline_content_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/book_cover.dart';
 
+/// Offline chapters grouped by book (most recently downloaded book first),
+/// with real titles and covers from the library.
 class DownloadsScreen extends ConsumerWidget {
   const DownloadsScreen({super.key});
 
@@ -40,6 +45,7 @@ class DownloadsScreen extends ConsumerWidget {
 
   Widget _buildList(BuildContext context, WidgetRef ref) {
     final state = ref.watch(downloadsProvider);
+    final novels = ref.watch(libraryNovelsProvider).valueOrNull ?? const [];
 
     if (state.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -59,8 +65,8 @@ class DownloadsScreen extends ConsumerWidget {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
               SizedBox(height: AppSpace.sm),
               Text(
-                'Tap the download icon on any chapter to keep it for '
-                'flights, commutes and dead zones.',
+                'Open a book and tap "Download next 5", or the download '
+                'icon on any chapter, to keep it for flights and dead zones.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textMuted, height: 1.45),
               ),
@@ -70,127 +76,245 @@ class DownloadsScreen extends ConsumerWidget {
       );
     }
 
+    final groups = groupBy(state.items, (DownloadedChapter d) => d.novelName)
+        .entries
+        .map((e) => _BookGroup(
+              novel: _novelFor(e.key, novels),
+              chapters: e.value.sorted(
+                  (a, b) => a.chapterNumber.compareTo(b.chapterNumber)),
+            ))
+        .sorted((a, b) => b.latest.compareTo(a.latest));
+
     return RefreshIndicator(
       onRefresh: () => ref.read(downloadsProvider.notifier).refresh(),
       child: ListView.builder(
         padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, 120),
-        itemCount: state.items.length,
-        itemBuilder: (_, i) {
-          final item = state.items[i];
-          final active = state.active[item.downloadId];
-          final ready = active == null &&
-              item.status == DownloadStatusValue.completed;
-          // A "complete" record can still have gaps if some paragraphs
-          // failed every retry. Surface a repair button for those.
-          final hasGaps = ready &&
-              item.totalFiles > 0 &&
-              item.completedFiles < item.totalFiles;
-          return Card(
-            child: ListTile(
-              leading: _statusIcon(item, active),
-              title: Text(
-                '${_pretty(item.novelName)} — Ch ${item.chapterNumber}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _statusText(item, active, hasGaps: hasGaps),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color:
-                          hasGaps ? AppColors.accent : null,
-                    ),
-                  ),
-                  if (active != null &&
-                      active.status == DownloadStatusValue.processing)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: LinearProgressIndicator(
-                        value: active.progress / 100,
-                        minHeight: 3,
-                      ),
-                    ),
-                ],
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (hasGaps)
-                    IconButton(
-                      tooltip: 'Retry missing paragraphs',
-                      icon: const Icon(Icons.refresh,
-                          color: AppColors.accent),
-                      onPressed: () =>
-                          _repairChapter(context, ref, item.downloadId),
-                    ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => ref
-                        .read(downloadsProvider.notifier)
-                        .deleteDownload(item.downloadId),
-                  ),
-                ],
-              ),
-              onTap: ready ? () => _openReader(context, item) : null,
-            ),
-          );
-        },
+        itemCount: groups.length,
+        itemBuilder: (_, i) => _BookSection(group: groups[i]),
       ),
     );
   }
 
-  Future<void> _openReader(
-      BuildContext context, DownloadedChapter item) async {
-    // Read the chapter title from the downloaded content.json so the
-    // reader's metadata renders the real chapter name instead of an
-    // empty string. Fall back to a generic title if anything fails.
-    String chapterTitle = 'Chapter ${item.chapterNumber}';
-    try {
-      final offline = await offlineContentService.getOfflineChapterContent(
-        item.novelName,
-        item.chapterNumber,
+  /// The library's [Novel] for a slug; a minimal stand-in when the library
+  /// hasn't loaded (offline) so offline playback still works.
+  static Novel _novelFor(String slug, List<Novel> novels) =>
+      novels.firstWhereOrNull((n) => n.slug == slug) ??
+      Novel(
+        id: slug,
+        slug: slug,
+        title: _pretty(slug),
+        author: null,
+        chapterCount: null,
+        source: NovelSource.cloudflareD1,
+        description: null,
+        isPublic: false,
       );
-      if (offline?.chapterTitle != null && offline!.chapterTitle!.isNotEmpty) {
-        chapterTitle = offline.chapterTitle!;
-      }
-    } catch (_) {}
 
+  static String _pretty(String slug) => slug
+      .split('-')
+      .map((s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1))
+      .join(' ');
+}
+
+class _BookGroup {
+  _BookGroup({required this.novel, required this.chapters});
+  final Novel novel;
+  final List<DownloadedChapter> chapters;
+
+  DateTime get latest => chapters
+      .map((c) => c.downloadDate)
+      .reduce((a, b) => a.isAfter(b) ? a : b);
+}
+
+class _BookSection extends ConsumerWidget {
+  const _BookSection({required this.group});
+  final _BookGroup group;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final novel = group.novel;
+    final count = group.chapters.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.lg),
+      child: Material(
+        color: AppColors.surfaceDark,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpace.md, AppSpace.md, AppSpace.xs, AppSpace.sm),
+              child: Row(
+                children: [
+                  BookCover(slug: novel.slug, title: novel.title, width: 40),
+                  const SizedBox(width: AppSpace.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(novel.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(
+                          count == 1 ? '1 chapter' : '$count chapters',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'More',
+                    onSelected: (v) {
+                      if (v == 'remove') _confirmRemoveAll(context, ref);
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'remove',
+                        child: Text('Remove all for this book'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            for (final item in group.chapters)
+              _ChapterRow(novel: novel, item: item),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmRemoveAll(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove downloads?'),
+        content: Text(
+          'Removes ${group.chapters.length} downloaded chapter(s) of '
+          '"${group.novel.title}" from this phone. Your progress and the book '
+          'itself are not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final notifier = ref.read(downloadsProvider.notifier);
+    for (final c in group.chapters) {
+      await notifier.deleteDownload(c.downloadId);
+    }
+  }
+}
+
+class _ChapterRow extends ConsumerWidget {
+  const _ChapterRow({required this.novel, required this.item});
+  final Novel novel;
+  final DownloadedChapter item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = ref.watch(
+        downloadsProvider.select((s) => s.active[item.downloadId]));
+    final ready = active == null && item.status == DownloadStatusValue.completed;
+    // A "complete" record can still have gaps if some paragraphs failed
+    // every retry. Surface a repair button for those.
+    final hasGaps = ready &&
+        item.totalFiles > 0 &&
+        item.completedFiles < item.totalFiles;
+    final title = (item.chapterTitle ?? '').trim();
+
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.only(left: AppSpace.lg, right: 0),
+      title: Text(
+        title.isEmpty
+            ? 'Chapter ${item.chapterNumber}'
+            : 'Chapter ${item.chapterNumber} · $title',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 14),
+      ),
+      subtitle: active != null &&
+              active.status == DownloadStatusValue.processing
+          ? Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: LinearProgressIndicator(
+                value: active.progress / 100,
+                minHeight: 3,
+              ),
+            )
+          : Text(
+              _statusText(item, active, hasGaps: hasGaps),
+              style: TextStyle(
+                fontSize: 12,
+                color: hasGaps || item.status == DownloadStatusValue.error
+                    ? AppColors.accent
+                    : AppColors.textMuted,
+              ),
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasGaps)
+            IconButton(
+              tooltip: 'Retry missing paragraphs',
+              icon: const Icon(Icons.refresh, color: AppColors.accent),
+              onPressed: () => _repairChapter(context, ref),
+            ),
+          IconButton(
+            tooltip: 'Remove download',
+            icon: const Icon(Icons.delete_outline, size: 20),
+            onPressed: () => ref
+                .read(downloadsProvider.notifier)
+                .deleteDownload(item.downloadId),
+          ),
+        ],
+      ),
+      onTap: ready ? () => _openReader(context) : null,
+    );
+  }
+
+  Future<void> _openReader(BuildContext context) async {
+    var chapterTitle = (item.chapterTitle ?? '').trim();
+    if (chapterTitle.isEmpty) {
+      try {
+        final offline = await offlineContentService.getOfflineChapterContent(
+          item.novelName,
+          item.chapterNumber,
+        );
+        chapterTitle = offline?.chapterTitle?.trim() ?? '';
+      } catch (_) {}
+    }
     if (!context.mounted) return;
     context.push(
       '/reader',
       extra: ReaderArgs(
-        novel: Novel(
-          id: item.novelName,
-          slug: item.novelName,
-          title: _pretty(item.novelName),
-          author: null,
-          chapterCount: null,
-          source: NovelSource.cloudflareD1,
-          description: null,
-          isPublic: false,
-        ),
+        novel: novel,
         chapter: Chapter(
           chapterNumber: item.chapterNumber,
-          chapterTitle: chapterTitle,
+          chapterTitle: chapterTitle.isEmpty
+              ? 'Chapter ${item.chapterNumber}'
+              : chapterTitle,
         ),
       ),
     );
-  }
-
-  Widget _statusIcon(DownloadedChapter item, DownloadStatus? active) {
-    if (active != null || item.status == DownloadStatusValue.processing) {
-      return const Icon(Icons.downloading, color: AppColors.accent);
-    }
-    switch (item.status) {
-      case DownloadStatusValue.completed:
-        return const Icon(Icons.check_circle, color: AppColors.success);
-      case DownloadStatusValue.error:
-        return const Icon(Icons.error, color: AppColors.error);
-      default:
-        return const Icon(Icons.download, color: AppColors.primary);
-    }
   }
 
   String _statusText(
@@ -207,7 +331,7 @@ class DownloadsScreen extends ConsumerWidget {
           return '${item.completedFiles}/${item.totalFiles} paragraphs · '
               'tap retry to fetch missing';
         }
-        return 'Tap to play offline';
+        return 'Ready offline';
       case DownloadStatusValue.processing:
       case DownloadStatusValue.pending:
         return 'Preparing…';
@@ -216,18 +340,14 @@ class DownloadsScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _repairChapter(
-    BuildContext context,
-    WidgetRef ref,
-    String downloadId,
-  ) async {
+  Future<void> _repairChapter(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
       const SnackBar(content: Text('Retrying missing paragraphs…')),
     );
-    final stillMissing =
-        await ref.read(downloadsProvider.notifier).repairChapter(downloadId);
-    if (!context.mounted) return;
+    final stillMissing = await ref
+        .read(downloadsProvider.notifier)
+        .repairChapter(item.downloadId);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
@@ -238,12 +358,5 @@ class DownloadsScreen extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  String _pretty(String slug) {
-    return slug
-        .split('-')
-        .map((s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1))
-        .join(' ');
   }
 }
