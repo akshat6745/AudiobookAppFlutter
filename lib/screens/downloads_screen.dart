@@ -15,6 +15,30 @@ class DownloadsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.gutter, AppSpace.xl, AppSpace.gutter, AppSpace.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('AVAILABLE OFFLINE', style: AppText.overline),
+                const SizedBox(height: AppSpace.xs),
+                Text('Downloads',
+                    style: Theme.of(context).textTheme.headlineMedium),
+              ],
+            ),
+          ),
+          Expanded(child: _buildList(context, ref)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList(BuildContext context, WidgetRef ref) {
     final state = ref.watch(downloadsProvider);
 
     if (state.isLoading) {
@@ -23,15 +47,33 @@ class DownloadsScreen extends ConsumerWidget {
 
     if (state.items.isEmpty) {
       return const Center(
-        child: Text('No downloaded chapters yet',
-            style: TextStyle(color: AppColors.textMuted)),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: AppSpace.xxl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.download_for_offline_outlined,
+                  size: 40, color: AppColors.primary),
+              SizedBox(height: AppSpace.lg),
+              Text('Nothing downloaded yet',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              SizedBox(height: AppSpace.sm),
+              Text(
+                'Tap the download icon on any chapter to keep it for '
+                'flights, commutes and dead zones.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted, height: 1.45),
+              ),
+            ],
+          ),
+        ),
       );
     }
 
     return RefreshIndicator(
       onRefresh: () => ref.read(downloadsProvider.notifier).refresh(),
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, 120),
         itemCount: state.items.length,
         itemBuilder: (_, i) {
           final item = state.items[i];

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_providers.dart';
-import '../providers/progress_providers.dart';
 import '../theme/app_theme.dart';
 import '../widgets/tts_mode_selector.dart';
 import '../widgets/tts_model_download_tile.dart';
@@ -14,69 +13,79 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user ?? '—';
-    final progress = ref.watch(progressProvider);
+    final initial = user.isNotEmpty && user != '—' ? user[0].toUpperCase() : '?';
 
     return SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(
+            AppSpace.gutter, AppSpace.xl, AppSpace.gutter, 120),
         children: [
-          const CircleAvatar(
-            radius: 40,
-            child: Icon(Icons.person, size: 40),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            user,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Reading Progress',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (progress.isEmpty)
-            const Text('No progress yet. Start reading!')
-          else
-            ...progress.entries.map((e) => Card(
-                  child: ListTile(
-                    title: Text(e.key),
-                    subtitle: Text('Last read: Chapter ${e.value.chapter}'),
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: AppColors.primary.withValues(alpha: 0.16),
+                child: Text(
+                  initial,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
                   ),
-                )),
-          const SizedBox(height: 24),
-          const _LinkGoogleButton(),
-          const SizedBox(height: 24),
-          Text(
-            'Offline Playback',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: AppColors.textMuted,
-            ),
+                ),
+              ),
+              const SizedBox(width: AppSpace.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('SIGNED IN AS', style: AppText.overline),
+                    const SizedBox(height: 2),
+                    Text(
+                      user,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpace.xxl),
+          const _SectionHeader('Offline playback'),
           const TtsModeSelector(),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpace.md),
           const TtsModelDownloadTile(),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xxl),
+          const _SectionHeader('Account'),
+          const _LinkGoogleButton(),
+          const SizedBox(height: AppSpace.md),
           FilledButton.tonal(
             onPressed: () async {
               await ref.read(authProvider.notifier).logout();
               if (context.mounted) context.go('/login');
             },
-            child: const Text('Logout'),
+            child: const Text('Log out'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpace.xxl),
+          // Destructive action last and visually quiet.
           const _DeleteAccountButton(),
         ],
       ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.md),
+      child: Text(label.toUpperCase(), style: AppText.overline),
     );
   }
 }
