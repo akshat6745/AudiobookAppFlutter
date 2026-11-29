@@ -74,17 +74,28 @@ class UserApi {
   // The progress endpoints identify the caller from the access token the
   // interceptor attaches, so none of them take a username any more.
 
-  Future<void> saveProgress({
+  /// [paragraphIndex] is 0-based into the chapter's backend paragraphs
+  /// (title not counted). Omit it when only the chapter is known: the server
+  /// then keeps its stored paragraph for the same chapter and resets it for a
+  /// different one. Returns the server's row when the backend echoes it.
+  Future<UserProgress?> saveProgress({
     required String novelSlug,
     required int lastChapterRead,
+    int? paragraphIndex,
   }) async {
-    await apiClient.post(
+    final res = await apiClient.post(
       '/user/progress',
       data: {
         'novelName': novelSlug,
         'lastChapterRead': lastChapterRead,
+        if (paragraphIndex != null) 'paragraphIndex': paragraphIndex,
       },
     );
+    final data = res.data;
+    if (data is Map<String, dynamic> && data.containsKey('lastChapterRead')) {
+      return UserProgress.fromJson({...data, 'novelName': novelSlug});
+    }
+    return null;
   }
 
   Future<List<UserProgress>> getUserProgress() async {

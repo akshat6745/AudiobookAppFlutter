@@ -1,22 +1,20 @@
 import 'package:flutter/material.dart';
 
-import '../../providers/last_position_provider.dart';
 import '../../theme/app_theme.dart';
 
-/// Card surfaced at the top of the chapter list when the user has a
-/// last-known reading position for this novel — either from the server's
-/// progress API ([chapterNumber] only) or from the richer client-side
-/// last-position tracker ([position] with paragraph + preview text).
+/// Card surfaced at the top of the chapter list when the server has a
+/// reading position for this novel: [chapterNumber], plus [paragraph] (app
+/// index) when the backend tracks it.
 class ContinueReadingCard extends StatelessWidget {
   const ContinueReadingCard({
     super.key,
-    this.position,
+    this.paragraph,
     required this.chapterNumber,
     required this.chapterTitle,
     required this.onTap,
   });
 
-  final LastPosition? position;
+  final int? paragraph;
   final int chapterNumber;
   final String chapterTitle;
   final VoidCallback onTap;
@@ -54,27 +52,19 @@ class ContinueReadingCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                position != null
-                    ? 'Chapter $chapterNumber \u00b7 paragraph ${position!.paragraph}'
-                    : 'Chapter $chapterNumber: $chapterTitle',
+                'Chapter $chapterNumber: $chapterTitle',
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (position != null && position!.preview.isNotEmpty) ...[
-                const SizedBox(height: 6),
+              if ((paragraph ?? 0) > 0) ...[
+                const SizedBox(height: 4),
                 Text(
-                  '\u201c${position!.preview.trim()}\u201d',
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
+                  'Resume at paragraph $paragraph',
                   style: const TextStyle(
-                    fontFamily: AppText.serifFamily,
-                    fontFamilyFallback: AppText.serifFallback,
-                    fontStyle: FontStyle.italic,
                     fontSize: 13,
                     color: AppColors.textMuted,
-                    height: 1.4,
                   ),
                 ),
               ],

@@ -48,7 +48,7 @@ class ProfileScreen extends ConsumerWidget {
             ...progress.entries.map((e) => Card(
                   child: ListTile(
                     title: Text(e.key),
-                    subtitle: Text('Last read: Chapter ${e.value}'),
+                    subtitle: Text('Last read: Chapter ${e.value.chapter}'),
                   ),
                 )),
           const SizedBox(height: 24),

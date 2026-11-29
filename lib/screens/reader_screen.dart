@@ -40,6 +40,11 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final _scroll = ScrollController();
+
+  /// The chapter being shown. Starts as the route's chapter and is replaced
+  /// once content loads if that one only carried a "Chapter N" placeholder
+  /// title (resume from server progress, downloads screen).
+  late Chapter _chapter = widget.chapter;
   /// GlobalKeys are only needed for the paragraphs [Scrollable.ensureVisible]
   /// might target (auto-scroll / follow-mode), not for every paragraph the
   /// user has ever scrolled past — an unbounded map here grows for the life
@@ -80,7 +85,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   String get _titleLine => chapterTitleLine(
-      widget.chapter.chapterNumber, widget.chapter.chapterTitle);
+      _chapter.chapterNumber, _chapter.chapterTitle);
 
   Future<void> _init() async {
     if (_initialized) return;
@@ -106,22 +111,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       // without mutating audio state.
       final offline = await offlineContentService.getOfflineChapterContent(
         widget.novel.slug,
-        widget.chapter.chapterNumber,
+        _chapter.chapterNumber,
       );
-      List<String> raw;
-      if (offline != null) {
-        raw = offline.content;
-      } else {
-        final remote = await chapterApi.getChapterContent(
-          chapterNumber: widget.chapter.chapterNumber,
-          novelSlug: widget.novel.slug,
-        );
-        raw = remote.content;
-      }
+      final loaded = offline ??
+          await chapterApi.getChapterContent(
+            chapterNumber: _chapter.chapterNumber,
+            novelSlug: widget.novel.slug,
+          );
+      final raw = loaded.content;
       if (!mounted) return;
+      final realTitle = loaded.chapterTitle?.trim() ?? '';
+      if (realTitle.isNotEmpty && realTitle != _chapter.chapterTitle) {
+        _chapter = Chapter(
+          chapterNumber: _chapter.chapterNumber,
+          chapterTitle: realTitle,
+          id: _chapter.id,
+          wordCount: _chapter.wordCount,
+        );
+      }
       ref.read(savedAudioTargetProvider.notifier).set(
             slug: widget.novel.slug,
-            chapterNumber: widget.chapter.chapterNumber,
+            chapterNumber: _chapter.chapterNumber,
             lines: raw,
           );
       setState(() {
@@ -136,7 +146,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       // this is a no-op duplicate rather than a conflicting write.
       unawaited(ref.read(progressProvider.notifier).updateProgress(
             widget.novel.slug,
-            widget.chapter.chapterNumber,
+            _chapter.chapterNumber,
           ));
     } catch (e) {
       if (!mounted) return;
@@ -214,7 +224,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   /// to a different chapter never paints onto this screen.
   bool _isPlayingThisChapter(AudioState state) {
     return state.novel?.slug == widget.novel.slug &&
-        state.chapter?.chapterNumber == widget.chapter.chapterNumber;
+        state.chapter?.chapterNumber == _chapter.chapterNumber;
   }
 
   @override
@@ -231,7 +241,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final currentIndex =
         ref.watch(audioStateProvider.select((s) => s.currentIndex));
     final isThisChapter = novelSlug == widget.novel.slug &&
-        chapterNumber == widget.chapter.chapterNumber;
+        chapterNumber == _chapter.chapterNumber;
 
     // Follow mode: auto-scroll to active paragraph whenever it changes,
     // but only while (a) the user has opted in via the AppBar button AND
@@ -278,7 +288,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   fontSize: 12, color: AppColors.textMuted),
             ),
             Text(
-              'Chapter ${widget.chapter.chapterNumber}',
+              'Chapter ${_chapter.chapterNumber}',
               style: const TextStyle(
                   fontSize: 16, fontWeight: FontWeight.w600),
             ),
@@ -476,7 +486,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         : <String>[];
     await ref.read(playbackCoordinatorProvider).playChapterParagraph(
           novel: widget.novel,
-          chapter: widget.chapter,
+          chapter: _chapter,
           paragraphIndex: index,
           content: paragraphs,
         );
@@ -508,7 +518,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   Chapter? _adjacentChapter(int delta) {
     if (_localChapters.isEmpty) return null;
     final idx = _localChapters.indexWhere(
-      (c) => c.chapterNumber == widget.chapter.chapterNumber,
+      (c) => c.chapterNumber == _chapter.chapterNumber,
     );
     if (idx == -1) return null;
     final target = idx + delta;
@@ -521,7 +531,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return list.firstWhere(
         (d) =>
             d.novelName == widget.novel.slug &&
-            d.chapterNumber == widget.chapter.chapterNumber,
+            d.chapterNumber == _chapter.chapterNumber,
       );
     } catch (_) {
       return null;
@@ -530,7 +540,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   Future<void> _startDownload() async {
     // Hindi chapters are generated with the Hindi voice for both roles.
-    final hindi = isMostlyDevanagari(widget.chapter.chapterTitle);
+    final hindi = isMostlyDevanagari(_chapter.chapterTitle);
     final narrator =
         hindi ? ref.read(hindiVoiceProvider) : ref.read(narratorVoiceProvider);
     final dialogue =
@@ -538,7 +548,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     await ref.read(downloadsProvider.notifier).startDownload(
           DownloadRequest(
             novelName: widget.novel.slug,
-            chapterNumber: widget.chapter.chapterNumber,
+            chapterNumber: _chapter.chapterNumber,
             narratorVoice: narrator,
             dialogueVoice: dialogue,
           ),

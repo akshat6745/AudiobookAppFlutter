@@ -2,23 +2,71 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/user_progress.dart';
+import '../services/storage.dart';
 import '../services/user_api.dart';
 import 'auth_providers.dart';
 
-/// Map of novelSlug -> lastChapterRead.
+/// Where the user is in one novel, as the server knows it.
+class ReadingPosition {
+  final int chapter;
+
+  /// App-side paragraph index: 0 is the chapter title line, k ≥ 1 is backend
+  /// paragraph k-1 (same convention as `AudioState.content`). Null = start of
+  /// chapter.
+  final int? paragraph;
+
+  /// Server timestamp of the last write; null for optimistic local entries
+  /// the server hasn't acknowledged yet.
+  final DateTime? updatedAt;
+
+  const ReadingPosition({
+    required this.chapter,
+    this.paragraph,
+    this.updatedAt,
+  });
+
+  bool samePlace(ReadingPosition? other) =>
+      other != null && other.chapter == chapter && other.paragraph == paragraph;
+
+  /// App index → backend index (title line maps to the first paragraph).
+  static int? toBackend(int? appIndex) =>
+      appIndex == null ? null : (appIndex <= 0 ? 0 : appIndex - 1);
+
+  static int? fromBackend(int? backendIndex) =>
+      backendIndex == null ? null : backendIndex + 1;
+
+  factory ReadingPosition.fromServer(UserProgress p) => ReadingPosition(
+        chapter: p.lastChapterRead,
+        paragraph: fromBackend(p.lastParagraphIndex),
+        updatedAt: p.lastReadDate,
+      );
+}
+
+/// Map of novelSlug → [ReadingPosition].
 ///
-/// Source of truth: `userApi.getUserProgress` (server). Local state is a
-/// short-lived cache that gets refreshed:
-///   * once on construction (cold start),
-///   * when callers explicitly request a refresh (screen open, app resume),
-///   * after a successful `updateProgress` (so optimistic local writes stay
-///     in sync with the server's authoritative ordering).
+/// **The server is the only store.** Nothing is persisted on the device, so
+/// a position set on the website (or another phone) is what the app resumes
+/// from. The local map is a cache of the server plus not-yet-sent writes.
 ///
-/// Calls are throttled so rapid screen transitions / navigation events don't
-/// flood the backend. Callers can pass `force: true` to bypass the throttle
-/// (e.g., explicit pull-to-refresh).
-class ProgressNotifier extends StateNotifier<Map<String, int>> {
-  ProgressNotifier(this._username) : super(const {}) {
+/// Race rules:
+///  * Writes are serialized per novel, so they reach the server in order.
+///  * Paragraph changes are throttled to one write per [writeInterval] per
+///    novel (trailing write guaranteed); a chapter change is sent at once.
+///    [flush] sends anything pending immediately (pause, stop, app
+///    backgrounded) so the server is current before the user switches device.
+///  * A refresh never overwrites a novel whose local position was touched
+///    after that refresh started, or that still has a write pending —
+///    otherwise a slow GET could roll the user back. Everything else takes
+///    the server's value as-is (an earlier chapter included: last write wins,
+///    stamped by the server's clock).
+class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
+  ProgressNotifier(
+    this._username, {
+    UserApi? api,
+    this.writeInterval = const Duration(seconds: 10),
+  })  : _api = api ?? userApi,
+        super(const {}) {
     if (_username != null) {
       // Cold-start fetch — bypass throttle so the first paint after sign-in
       // shows authoritative progress without waiting for a screen event.
@@ -27,19 +75,42 @@ class ProgressNotifier extends StateNotifier<Map<String, int>> {
   }
 
   final String? _username;
+  final UserApi _api;
+  final Duration writeInterval;
+
   DateTime? _lastFullRefreshAt;
   final Map<String, DateTime> _lastNovelRefreshAt = {};
   Future<void>? _inFlightFullRefresh;
 
-  /// Minimum interval between full-list refreshes, unless `force: true`.
-  /// Picked to keep the chapter list / novel list reactive without
-  /// hammering the backend during fast tab switches.
+  /// Bumped on every local position change; refreshes compare against it.
+  int _localEpoch = 0;
+  final Map<String, int> _touchedEpoch = {};
+
+  /// Latest position waiting to be sent, per novel.
+  final Map<String, ReadingPosition> _pending = {};
+  final Map<String, Timer> _pendingTimers = {};
+  final Map<String, DateTime> _lastSentAt = {};
+  final Map<String, Future<void>> _writeChain = {};
+
+  /// Last position the server acknowledged *from this device*. If the server
+  /// later reports something else, another device moved the bookmark.
+  final Map<String, ReadingPosition> _lastAcked = {};
+
   static const _fullRefreshThrottle = Duration(seconds: 10);
   static const _novelRefreshThrottle = Duration(seconds: 5);
 
+  /// Older builds kept paragraph positions on the device. Drop that copy so
+  /// nothing local can compete with the server.
+  static Future<void> clearLegacyLocalPositions() =>
+      Storage.remove('last_positions');
+
+  ReadingPosition? lastAckedFromThisDevice(String slug) => _lastAcked[slug];
+
+  bool _protectedLocally(String slug, int refreshEpoch) =>
+      _pending.containsKey(slug) || (_touchedEpoch[slug] ?? -1) > refreshEpoch;
+
   Future<void> refresh({bool force = false}) async {
-    final user = _username;
-    if (user == null) return;
+    if (_username == null) return;
 
     if (!force) {
       final last = _lastFullRefreshAt;
@@ -49,35 +120,36 @@ class ProgressNotifier extends StateNotifier<Map<String, int>> {
       }
     }
 
-    // De-dupe concurrent refreshes — multiple screens opening at once
-    // would otherwise issue parallel identical requests.
+    // De-dupe concurrent refreshes.
     final inFlight = _inFlightFullRefresh;
     if (inFlight != null) return inFlight;
 
     final completer = Completer<void>();
     _inFlightFullRefresh = completer.future;
+    final epoch = _localEpoch;
     try {
-      final list = await userApi.getUserProgress();
-      final map = <String, int>{};
-      for (final p in list) {
-        map[p.novelName] = p.lastChapterRead;
-      }
+      final list = await _api.getUserProgress();
       if (!mounted) return;
-      state = map;
+      final next = <String, ReadingPosition>{
+        for (final p in list) p.novelName: ReadingPosition.fromServer(p),
+      };
+      // Keep local entries the server can't know about yet.
+      for (final e in state.entries) {
+        if (_protectedLocally(e.key, epoch)) next[e.key] = e.value;
+      }
+      state = next;
       _lastFullRefreshAt = DateTime.now();
     } catch (_) {
-      // Silent failure — server progress is best-effort.
+      // Best-effort: keep showing what we have.
     } finally {
       _inFlightFullRefresh = null;
       if (!completer.isCompleted) completer.complete();
     }
   }
 
-  /// Refresh a single novel's progress. Cheaper than `refresh()` when
-  /// only the chapter-list page needs an up-to-date "last read" badge.
+  /// Refresh a single novel (cheaper than [refresh]).
   Future<void> refreshNovel(String novelSlug, {bool force = false}) async {
-    final user = _username;
-    if (user == null) return;
+    if (_username == null) return;
 
     if (!force) {
       final last = _lastNovelRefreshAt[novelSlug];
@@ -87,41 +159,145 @@ class ProgressNotifier extends StateNotifier<Map<String, int>> {
       }
     }
 
-    final progress = await userApi.getNovelProgress(
-      novelSlug: novelSlug,
-    );
+    final epoch = _localEpoch;
+    final progress = await _api.getNovelProgress(novelSlug: novelSlug);
     _lastNovelRefreshAt[novelSlug] = DateTime.now();
-    if (!mounted) return;
-    if (progress == null) return;
-
-    // Merge into state — only update if the server value is newer/higher
-    // OR if we don't have a value yet. Avoids clobbering optimistic
-    // updates from `updateProgress` if the server lags behind.
-    final existing = state[novelSlug];
-    if (existing == null || progress.lastChapterRead >= existing) {
-      state = {...state, novelSlug: progress.lastChapterRead};
-    }
+    if (!mounted || progress == null) return;
+    if (_protectedLocally(novelSlug, epoch)) return;
+    state = {...state, novelSlug: ReadingPosition.fromServer(progress)};
   }
 
-  Future<void> updateProgress(String novelSlug, int chapterNumber) async {
-    final user = _username;
-    if (user == null) return;
-    // Optimistic — UI updates immediately; reconcile on next refresh.
-    state = {...state, novelSlug: chapterNumber};
-    try {
-      await userApi.saveProgress(
-        novelSlug: novelSlug,
-        lastChapterRead: chapterNumber,
-      );
-    } catch (_) {
-      // Persist failure is silent (FEATURES.md §13). The next refresh
-      // will surface the server's authoritative value.
+  /// The user opened a chapter (no paragraph known). The server keeps its
+  /// stored paragraph if the chapter is unchanged.
+  Future<void> updateProgress(String novelSlug, int chapterNumber) {
+    final current = state[novelSlug];
+    final keepParagraph =
+        current?.chapter == chapterNumber ? current?.paragraph : null;
+    // A throttled paragraph write for this same chapter must still go out
+    // with its paragraph, or the server would keep an older one.
+    final pending = _pending[novelSlug];
+    final carryPendingParagraph = pending != null &&
+        pending.chapter == chapterNumber &&
+        (_pendingSendsParagraph[novelSlug] ?? false);
+    return _record(
+      novelSlug,
+      ReadingPosition(chapter: chapterNumber, paragraph: keepParagraph),
+      sendParagraph: carryPendingParagraph,
+    );
+  }
+
+  /// The user is at [paragraph] (app index) of [chapterNumber].
+  Future<void> recordPosition(
+    String novelSlug,
+    int chapterNumber,
+    int paragraph,
+  ) {
+    return _record(
+      novelSlug,
+      ReadingPosition(chapter: chapterNumber, paragraph: paragraph),
+      sendParagraph: true,
+    );
+  }
+
+  /// Send every pending write now.
+  Future<void> flush() async {
+    final slugs = _pending.keys.toList();
+    await Future.wait(slugs.map(_sendPending));
+  }
+
+  /// Positions the user chose without a paragraph are sent without one, so
+  /// the server can apply its "same chapter keeps paragraph" rule.
+  final Map<String, bool> _pendingSendsParagraph = {};
+
+  Future<void> _record(
+    String slug,
+    ReadingPosition pos, {
+    required bool sendParagraph,
+  }) async {
+    if (_username == null) return;
+    final previous = state[slug];
+    _touchedEpoch[slug] = ++_localEpoch;
+    state = {...state, slug: pos};
+
+    _pending[slug] = pos;
+    _pendingSendsParagraph[slug] = sendParagraph;
+
+    final chapterChanged = previous?.chapter != pos.chapter;
+    final lastSent = _lastSentAt[slug];
+    final due = lastSent == null ||
+        DateTime.now().difference(lastSent) >= writeInterval;
+    if (chapterChanged || due) {
+      await _sendPending(slug);
+      return;
     }
+    // Throttled: make sure the latest position goes out at the interval.
+    _pendingTimers[slug] ??= Timer(
+      writeInterval - DateTime.now().difference(lastSent),
+      () => _sendPending(slug),
+    );
+  }
+
+  Future<void> _sendPending(String slug) {
+    _pendingTimers.remove(slug)?.cancel();
+    final pos = _pending.remove(slug);
+    final withParagraph = _pendingSendsParagraph.remove(slug) ?? true;
+    if (pos == null) return _writeChain[slug] ?? Future.value();
+    _lastSentAt[slug] = DateTime.now();
+
+    final previous = _writeChain[slug] ?? Future.value();
+    final next = previous.then((_) async {
+      try {
+        final echoed = await _api.saveProgress(
+          novelSlug: slug,
+          lastChapterRead: pos.chapter,
+          paragraphIndex:
+              withParagraph ? ReadingPosition.toBackend(pos.paragraph) : null,
+        );
+        final acked = echoed != null
+            ? ReadingPosition.fromServer(echoed)
+            : ReadingPosition(
+                chapter: pos.chapter,
+                paragraph: pos.paragraph,
+              );
+        _lastAcked[slug] = acked;
+        // Adopt the server's timestamp unless the user has moved on since.
+        if (mounted && !_pending.containsKey(slug) && pos.samePlace(state[slug])) {
+          state = {...state, slug: acked};
+        }
+      } catch (_) {
+        // Silent: the next write or refresh reconciles (FEATURES.md §13).
+      }
+    });
+    _writeChain[slug] = next;
+    return next;
+  }
+
+  @override
+  void dispose() {
+    for (final t in _pendingTimers.values) {
+      t.cancel();
+    }
+    // Last-chance send so a sign-out / account switch doesn't drop the
+    // final position. Fire-and-forget: the notifier is going away.
+    for (final slug in _pending.keys.toList()) {
+      final pos = _pending[slug]!;
+      unawaited(_api
+          .saveProgress(
+            novelSlug: slug,
+            lastChapterRead: pos.chapter,
+            paragraphIndex: (_pendingSendsParagraph[slug] ?? true)
+                ? ReadingPosition.toBackend(pos.paragraph)
+                : null,
+          )
+          .then((_) {}, onError: (Object _) {}));
+    }
+    super.dispose();
   }
 }
 
 final progressProvider =
-    StateNotifierProvider<ProgressNotifier, Map<String, int>>((ref) {
+    StateNotifierProvider<ProgressNotifier, Map<String, ReadingPosition>>(
+        (ref) {
   final user = ref.watch(authProvider).user;
   return ProgressNotifier(user);
 });

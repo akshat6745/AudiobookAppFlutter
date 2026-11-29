@@ -8,7 +8,6 @@ import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../providers/audio_providers.dart';
 import '../providers/auth_providers.dart';
-import '../providers/last_position_provider.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
 import '../services/novel_api.dart';
@@ -198,17 +197,23 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     return 'GOOD EVENING';
   }
 
-  /// The novel the user most recently listened to (still in the library),
-  /// with its exact paragraph position.
-  (Novel, LastPosition)? _mostRecent(
-      List<Novel> novels, Map<String, LastPosition> positions) {
-    (Novel, LastPosition)? best;
+  /// The novel most recently read on *any* device (server timestamps only,
+  /// so the device clock never decides), with its exact paragraph.
+  /// Unacknowledged local entries (null timestamp) count as newest: they are
+  /// what the user is doing right now on this device.
+  (Novel, ReadingPosition)? _mostRecent(
+      List<Novel> novels, Map<String, ReadingPosition> positions) {
+    (Novel, ReadingPosition)? best;
+    bool newer(ReadingPosition a, ReadingPosition b) {
+      if (a.updatedAt == null) return b.updatedAt != null;
+      if (b.updatedAt == null) return false;
+      return a.updatedAt!.isAfter(b.updatedAt!);
+    }
+
     for (final n in novels) {
       final p = positions[n.slug];
       if (p == null) continue;
-      if (best == null || p.updatedAt.isAfter(best.$2.updatedAt)) {
-        best = (n, p);
-      }
+      if (best == null || newer(p, best.$2)) best = (n, p);
     }
     return best;
   }
@@ -329,7 +334,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                     );
                   }
                   final resume = _query.isEmpty && !_selecting
-                      ? _mostRecent(novels, ref.watch(lastPositionProvider))
+                      ? _mostRecent(novels, progress)
                       : null;
 
                   return RefreshIndicator(
@@ -355,7 +360,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                         }
                         final i = resume != null ? rawIndex - 1 : rawIndex;
                         final n = filtered[i];
-                        final lastChapter = progress[n.slug];
+                        final lastChapter = progress[n.slug]?.chapter;
                         return _NovelCard(
                           novel: n,
                           lastChapter: lastChapter,
@@ -617,14 +622,17 @@ class _MessageState extends StatelessWidget {
 class _ContinueHero extends ConsumerWidget {
   const _ContinueHero({required this.novel, required this.position});
   final Novel novel;
-  final LastPosition position;
+  final ReadingPosition position;
 
+  // Placeholder title: the reader / coordinator replace it with the real one
+  // from the chapter content response.
   Chapter get _chapter => Chapter(
         chapterNumber: position.chapter,
-        chapterTitle: position.chapterTitle.isNotEmpty
-            ? position.chapterTitle
-            : 'Chapter ${position.chapter}',
+        chapterTitle: 'Chapter ${position.chapter}',
       );
+
+  /// Index to resume at. Null (start of chapter) → the first paragraph.
+  int get _paragraph => position.paragraph ?? 0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -633,7 +641,6 @@ class _ContinueHero extends ConsumerWidget {
         s.chapter?.chapterNumber == position.chapter &&
         s.currentIndex != null));
     final isPlaying = ref.watch(audioStateProvider.select((s) => s.isPlaying));
-    final preview = position.preview.trim();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -648,7 +655,7 @@ class _ContinueHero extends ConsumerWidget {
             extra: ReaderArgs(
               novel: novel,
               chapter: _chapter,
-              startParagraph: position.paragraph,
+              startParagraph: _paragraph,
             ),
           ),
           child: Padding(
@@ -676,25 +683,13 @@ class _ContinueHero extends ConsumerWidget {
                           style: const TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text('Chapter ${position.chapter}',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textMuted)),
-                      if (preview.isNotEmpty) ...[
-                        const SizedBox(height: AppSpace.sm),
-                        Text(
-                          '“$preview”',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppText.serifFamily,
-                            fontFamilyFallback: AppText.serifFallback,
-                            fontSize: 13,
-                            height: 1.45,
-                            fontStyle: FontStyle.italic,
-                            color: AppColors.textDark.withValues(alpha: 0.8),
-                          ),
-                        ),
-                      ],
+                      Text(
+                        (position.paragraph ?? 0) > 0
+                            ? 'Chapter ${position.chapter} · paragraph ${position.paragraph}'
+                            : 'Chapter ${position.chapter}',
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.textMuted),
+                      ),
                     ],
                   ),
                 ),
@@ -715,7 +710,7 @@ class _ContinueHero extends ConsumerWidget {
                           .playChapterParagraph(
                             novel: novel,
                             chapter: _chapter,
-                            paragraphIndex: position.paragraph,
+                            paragraphIndex: _paragraph,
                           )
                           .catchError((Object _) {
                         messenger.showSnackBar(const SnackBar(

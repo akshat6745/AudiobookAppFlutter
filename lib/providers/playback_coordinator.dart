@@ -12,7 +12,6 @@ import '../services/offline_content_service.dart';
 import '../services/tts/hindi_voices.dart';
 import '../widget/audiobook_home_widget.dart';
 import 'audio_providers.dart';
-import 'last_position_provider.dart';
 import 'progress_providers.dart';
 import 'sleep_timer_provider.dart';
 import 'tts_engine_provider.dart';
@@ -53,6 +52,12 @@ class PlaybackCoordinator {
       _ref.read(audioStateProvider.notifier).setIsPlaying(ps.playing);
     }
     _pushWidgetState();
+    // A real pause (UI, notification, headset, interruption) — not the
+    // brief paused state between paragraphs — pushes the position to the
+    // server right away so another device resumes from here.
+    if (!ps.playing && !_handler.wantsPlayback) {
+      _ref.read(progressProvider.notifier).flush();
+    }
     // Throttled progress refresh on play transitions — the user may have
     // listened on another device since we last fetched, so we want fresh
     // server state to surface in the chapter/novel list. Throttle to 30s
@@ -105,6 +110,7 @@ class PlaybackCoordinator {
     List<String>? initialContent,
     bool autoPlay = false,
   }) async {
+    var resolvedChapter = chapter;
     final current = _ref.read(audioStateProvider);
     final alreadyLoaded =
         current.novel?.slug == novel.slug &&
@@ -123,7 +129,27 @@ class PlaybackCoordinator {
       // (bumps the handler's generation).
       await _handler.pauseForTransition();
 
-      final content = initialContent ?? await _resolveContent(novel, chapter);
+      final List<String> content;
+      if (initialContent != null) {
+        content = initialContent;
+      } else {
+        final resolved = await _resolveContent(novel, chapter);
+        content = resolved.content;
+        // Callers that only know the chapter number (auto-advance, resume
+        // from server progress) pass a "Chapter N" placeholder title; the
+        // content response carries the real one. Without this the title
+        // line is narrated as "Chapter 5: Chapter 5".
+        final realTitle = resolved.chapterTitle?.trim() ?? '';
+        if (realTitle.isNotEmpty) {
+          resolvedChapter = Chapter(
+            chapterNumber: chapter.chapterNumber,
+            chapterTitle: realTitle,
+            id: chapter.id,
+            wordCount: chapter.wordCount,
+          );
+        }
+      }
+      chapter = resolvedChapter;
       // Client-side convention: content[0] is the chapter title.
       final titleLine = chapterTitleLine(
         chapter.chapterNumber,
@@ -152,10 +178,8 @@ class PlaybackCoordinator {
         artworkUri: novelApi.coverUrl(novel.slug),
       );
 
-      // Persist progress (optimistic, server reconciles on next refresh).
-      _ref
-          .read(progressProvider.notifier)
-          .updateProgress(novel.slug, chapter.chapterNumber);
+      // Progress is written by playParagraph (with the exact paragraph),
+      // which always follows a load.
     }
 
     _pushWidgetState();
@@ -180,18 +204,17 @@ class PlaybackCoordinator {
     await playParagraph(paragraphIndex);
   }
 
-  Future<List<String>> _resolveContent(Novel novel, Chapter chapter) async {
+  Future<ChapterContent> _resolveContent(Novel novel, Chapter chapter) async {
     // Offline-first: try downloaded content before network.
     final offline = await offlineContentService.getOfflineChapterContent(
       novel.slug,
       chapter.chapterNumber,
     );
-    if (offline != null) return offline.content;
-    final remote = await chapterApi.getChapterContent(
+    if (offline != null) return offline;
+    return chapterApi.getChapterContent(
       chapterNumber: chapter.chapterNumber,
       novelSlug: novel.slug,
     );
-    return remote.content;
   }
 
   // ---- Playback ----
@@ -206,15 +229,11 @@ class PlaybackCoordinator {
     final novel = audio.novel;
     final chapter = audio.chapter;
     if (novel != null && chapter != null) {
+      // Server is the only store for position (throttled + serialized in
+      // ProgressNotifier; flushed on pause/stop/background).
       _ref
-          .read(lastPositionProvider.notifier)
-          .update(
-            novelSlug: novel.slug,
-            chapter: chapter.chapterNumber,
-            paragraph: index,
-            preview: audio.content[index],
-            chapterTitle: chapter.chapterTitle,
-          );
+          .read(progressProvider.notifier)
+          .recordPosition(novel.slug, chapter.chapterNumber, index);
     }
 
     // AudiobookHandler.playParagraph silences any previous audio via
@@ -243,6 +262,30 @@ class PlaybackCoordinator {
     await _handler.pause();
     _ref.read(audioStateProvider.notifier).setIsPlaying(false);
     _pushWidgetState();
+    await _ref.read(progressProvider.notifier).flush();
+  }
+
+  /// Called after a server refresh when the app comes back to the
+  /// foreground. If another device (e.g. the website) moved this novel's
+  /// bookmark while we were away and we're not actively playing, the
+  /// loaded session is stale: tear it down so the mini player disappears
+  /// and "Continue listening" offers the server's checkpoint instead of
+  /// resuming (and then re-uploading) the old spot.
+  Future<void> dropSessionIfMovedElsewhere() async {
+    final s = _ref.read(audioStateProvider);
+    final novel = s.novel;
+    if (novel == null || s.currentIndex == null) return;
+    if (_handler.wantsPlayback) return; // actively listening here
+    final progress = _ref.read(progressProvider.notifier);
+    final server = _ref.read(progressProvider)[novel.slug];
+    final mine = progress.lastAckedFromThisDevice(novel.slug);
+    if (server == null || mine == null) return;
+    // The server still holds what this device last wrote → nobody else moved it.
+    if (server.samePlace(mine)) return;
+    // Same chapter with no paragraph from the server = a backend without
+    // paragraph tracking (pre-migration), not a move elsewhere.
+    if (server.paragraph == null && server.chapter == mine.chapter) return;
+    await stop();
   }
 
   Future<void> setSpeed(double speed) async {
@@ -275,6 +318,7 @@ class PlaybackCoordinator {
   /// paragraph highlights disappear.
   Future<void> stop() async {
     _ref.read(sleepTimerProvider.notifier).cancel();
+    await _ref.read(progressProvider.notifier).flush();
     await _handler.stopFromCoordinator();
     _ref.read(audioStateProvider.notifier).reset();
     // Push an empty widget state so the home-screen widget shows nothing

@@ -1,4 +1,3 @@
-import 'package:audiobook_app/providers/last_position_provider.dart';
 import 'package:audiobook_app/providers/reader_settings_provider.dart';
 import 'package:audiobook_app/providers/sleep_timer_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,30 +67,6 @@ void main() {
       final s = ReaderSettings.fromJson(const {});
       expect(s.fontSize, const ReaderSettings().fontSize);
       expect(s.serif, isTrue);
-    });
-  });
-
-  group('LastPosition', () {
-    test('old entries without chapterTitle still parse', () {
-      final p = LastPosition.fromJson(const {
-        'chapter': 3,
-        'paragraph': 12,
-        'preview': 'x',
-        'updatedAt': '2026-11-01T10:00:00.000',
-      });
-      expect(p.chapterTitle, '');
-      expect(p.paragraph, 12);
-    });
-
-    test('chapterTitle round-trips', () {
-      final p = LastPosition(
-        chapter: 1,
-        paragraph: 2,
-        preview: 'y',
-        updatedAt: DateTime(2026),
-        chapterTitle: 'The Storm',
-      );
-      expect(LastPosition.fromJson(p.toJson()).chapterTitle, 'The Storm');
     });
   });
 }

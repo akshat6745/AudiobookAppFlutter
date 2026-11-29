@@ -107,6 +107,8 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Positions now live only on the server; remove the old device copy.
+    ProgressNotifier.clearLegacyLocalPositions();
     // The backend rejected our token (expired, or JWT_SECRET was rotated):
     // drop the session and send the user back to sign in, rather than
     // leaving them on a screen where every request fails.
@@ -234,8 +236,20 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
     // resume so the chapter list / "Continue Reading" badges update
     // without a manual refresh. The provider throttles itself, so this is
     // safe to call on every resume.
+    final progress = ref.read(progressProvider.notifier);
     if (state == AppLifecycleState.resumed) {
-      ref.read(progressProvider.notifier).refresh();
+      // Forced: the user may have just moved to this device from the
+      // website, and the server's checkpoint must win over what we last
+      // showed. Then drop a paused session the other device has overtaken.
+      progress.refresh(force: true).then((_) {
+        if (!mounted) return;
+        ref.read(playbackCoordinatorProvider).dropSessionIfMovedElsewhere();
+      });
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      // Leaving the app (maybe for the laptop): push the latest position now
+      // instead of waiting for the write throttle.
+      progress.flush();
     }
   }
 

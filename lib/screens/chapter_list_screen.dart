@@ -9,7 +9,6 @@ import '../models/novel.dart';
 import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/download_providers.dart';
-import '../providers/last_position_provider.dart';
 import '../providers/progress_providers.dart';
 import '../router.dart';
 import '../services/chapter_api.dart';
@@ -297,19 +296,14 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
     // map across every novel, so without this any *other* novel's progress
     // update (e.g. from a background refresh while this screen happens to
     // be open) rebuilt this whole chapter list.
-    final lastChapter = ref.watch(
+    final position = ref.watch(
       progressProvider.select((m) => m[widget.novel.slug]),
     );
+    final lastChapter = position?.chapter;
     // Only `.items` is read in this build — `isLoading`/`active` changing
     // (e.g. a different chapter's download progressing) shouldn't rebuild
     // the whole list.
     final downloadItems = ref.watch(downloadsProvider.select((s) => s.items));
-    // Exact paragraph, but only when it belongs to the chapter the server
-    // says was last read (the server value wins across devices).
-    final savedPosition =
-        ref.watch(lastPositionProvider.select((m) => m[widget.novel.slug]));
-    final position =
-        savedPosition?.chapter == lastChapter ? savedPosition : null;
 
     final chapters = _pageCache[_currentPage] ?? const <Chapter>[];
 
@@ -350,7 +344,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
             children: [
               if (lastChapter != null)
                 ContinueReadingCard(
-                  position: position,
+                  paragraph: position?.paragraph,
                   chapterNumber: lastChapter,
                   chapterTitle: _resolveChapterTitle(lastChapter),
                   onTap: () {
