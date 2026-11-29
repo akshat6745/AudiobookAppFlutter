@@ -4,6 +4,18 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-11-29 — Reading position lives only on the server (paragraph level)
+
+- Removed `last_position_provider.dart` (device-local positions); `main.dart` deletes the old `last_positions` key on start.
+- `progress_providers.dart`: state is `Map<slug, ReadingPosition>` (chapter + app paragraph index + server timestamp). Writes throttled to 1/10 s per novel (chapter change sent at once), serialized per novel, flushed on pause/stop/app background. Refreshes never overwrite a novel touched after the refresh started or with a pending write. `lastAckedFromThisDevice` lets the coordinator spot moves made elsewhere.
+- Index convention on the wire: `paragraphIndex` is 0-based into backend `content` (title not counted) = app index − 1. Helpers `ReadingPosition.toBackend/fromBackend`.
+- `playback_coordinator.dart`: `playParagraph` → `recordPosition`; `dropSessionIfMovedElsewhere()` runs after the forced refresh on app resume. Real chapter titles now come from the content response (fixes "Chapter 5: Chapter 5" on auto-advance / resume).
+- Reader resolves the real chapter title the same way.
+- Backend (branch `progress-paragraph` in `../AudioBookPython-progress`, based on prod `r2-player-api`): `paragraph_index` column + `sql/add_progress_paragraph.sql`. Deploy order: migration → API → app.
+- Tests: `test/server_progress_test.dart` (11).
+- `tool/sim_screenshots.sh`: iOS Simulator run + screenshot helper.
+
+
 ## 2026-11-29 — Product audit + "Lamplight" design foundation and P0 UX
 
 - `docs/PRODUCT_AUDIT.md`: full product/design audit, prioritised list, roadmap.
