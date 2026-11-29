@@ -1,17 +1,20 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../providers/audio_providers.dart';
 import '../providers/auth_providers.dart';
+import '../providers/last_position_provider.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
 import '../services/novel_api.dart';
+import '../router.dart';
 import '../theme/app_theme.dart';
+import '../widgets/book_cover.dart';
 
 final _novelsFutureProvider = FutureProvider.autoDispose<List<Novel>>((ref) {
   // Still watches auth so the list refetches on sign-in/out; the backend
@@ -187,6 +190,29 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 5) return 'LATE NIGHT READING';
+    if (h < 12) return 'GOOD MORNING';
+    if (h < 17) return 'GOOD AFTERNOON';
+    return 'GOOD EVENING';
+  }
+
+  /// The novel the user most recently listened to (still in the library),
+  /// with its exact paragraph position.
+  (Novel, LastPosition)? _mostRecent(
+      List<Novel> novels, Map<String, LastPosition> positions) {
+    (Novel, LastPosition)? best;
+    for (final n in novels) {
+      final p = positions[n.slug];
+      if (p == null) continue;
+      if (best == null || p.updatedAt.isAfter(best.$2.updatedAt)) {
+        best = (n, p);
+      }
+    }
+    return best;
+  }
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(_novelsFutureProvider);
@@ -213,74 +239,63 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
               )
             else
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.gutter, AppSpace.xl, AppSpace.md, AppSpace.md),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Hi, ${ref.watch(authProvider).user ?? "reader"}!',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Your Library',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          Text(_greeting(), style: AppText.overline),
+                          const SizedBox(height: AppSpace.xs),
+                          Text('Library',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineMedium),
                         ],
                       ),
+                    ),
+                    IconButton.filledTonal(
+                      tooltip: 'Add an EPUB',
+                      onPressed: _isUploading ? null : _handleUploadEbook,
+                      icon: _isUploading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child:
+                                  CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add),
                     ),
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Search novels...',
-                  prefixIcon: Icon(Icons.search),
-                ),
-                onChanged: (v) =>
-                    setState(() => _query = v.toLowerCase().trim()),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: _isUploading ? null : _handleUploadEbook,
-                  icon: _isUploading
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.upload_file),
-                  label: Text(_isUploading ? 'Uploading...' : 'Upload Ebook'),
+            if (novels.isNotEmpty)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search your library',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (v) =>
+                      setState(() => _query = v.toLowerCase().trim()),
                 ),
               ),
-            ),
             const SizedBox(height: 8),
             Expanded(
               child: async.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Could not load novels:\n$e',
-                      textAlign: TextAlign.center,
-                    ),
+                error: (e, _) => _MessageState(
+                  icon: Icons.cloud_off_outlined,
+                  title: "Couldn't reach your library",
+                  body: 'Check your connection and try again. Downloaded '
+                      'chapters still play from the Downloads tab.',
+                  action: FilledButton(
+                    onPressed: () => ref.invalidate(_novelsFutureProvider),
+                    child: const Text('Try again'),
                   ),
                 ),
                 data: (novels) {
@@ -292,9 +307,30 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                           return t.contains(_query) || a.contains(_query);
                         }).toList();
 
-                  if (filtered.isEmpty) {
-                    return const Center(child: Text('No novels found'));
+                  if (novels.isEmpty) {
+                    return _MessageState(
+                      icon: Icons.auto_stories_outlined,
+                      title: 'Your shelf is empty',
+                      body: 'Add any EPUB and it becomes an audiobook you '
+                          'can read along with — dialogue gets its own voice.',
+                      action: FilledButton.icon(
+                        onPressed: _isUploading ? null : _handleUploadEbook,
+                        icon: const Icon(Icons.upload_file),
+                        label: Text(
+                            _isUploading ? 'Uploading…' : 'Add an EPUB'),
+                      ),
+                    );
                   }
+                  if (filtered.isEmpty) {
+                    return _MessageState(
+                      icon: Icons.search_off,
+                      title: 'No matches',
+                      body: 'Nothing in your library matches "$_query".',
+                    );
+                  }
+                  final resume = _query.isEmpty && !_selecting
+                      ? _mostRecent(novels, ref.watch(lastPositionProvider))
+                      : null;
 
                   return RefreshIndicator(
                     onRefresh: () async {
@@ -309,8 +345,15 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                     },
                     child: ListView.builder(
                       padding: const EdgeInsets.only(bottom: 100),
-                      itemCount: filtered.length,
-                      itemBuilder: (_, i) {
+                      itemCount: filtered.length + (resume != null ? 1 : 0),
+                      itemBuilder: (_, rawIndex) {
+                        if (resume != null && rawIndex == 0) {
+                          return _ContinueHero(
+                            novel: resume.$1,
+                            position: resume.$2,
+                          );
+                        }
+                        final i = resume != null ? rawIndex - 1 : rawIndex;
                         final n = filtered[i];
                         final lastChapter = progress[n.slug];
                         return _NovelCard(
@@ -422,27 +465,32 @@ class _NovelCard extends StatelessWidget {
   // without this every decoded image sits in the image cache at full
   // resolution, multiplied by however many novels are in the (unbounded)
   // ListView.builder scroll history.
-  static const _coverWidth = 70.0;
-  static const _coverHeight = 100.0;
+  static const _coverWidth = 64.0;
 
   @override
   Widget build(BuildContext context) {
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     final scheme = Theme.of(context).colorScheme;
+    final total = novel.chapterCount;
+    final fraction = (lastChapter != null && total != null && total > 0)
+        ? (lastChapter! / total).clamp(0.0, 1.0)
+        : null;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      shape: selected
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: scheme.primary, width: 2),
-            )
-          : null,
+      color: selected
+          ? AppColors.primary.withValues(alpha: 0.08)
+          : Colors.transparent,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: 2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: selected
+            ? BorderSide(color: scheme.primary, width: 1.5)
+            : BorderSide.none,
+      ),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpace.md),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -462,23 +510,8 @@ class _NovelCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
               ],
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: CachedNetworkImage(
-                  imageUrl: novelApi.coverUrl(novel.slug),
-                  width: _coverWidth,
-                  height: _coverHeight,
-                  fit: BoxFit.cover,
-                  memCacheWidth: (_coverWidth * dpr).round(),
-                  memCacheHeight: (_coverHeight * dpr).round(),
-                  errorWidget: (_, __, ___) => Container(
-                    width: _coverWidth,
-                    height: _coverHeight,
-                    color: AppColors.surfaceDark,
-                    child: const Icon(Icons.book, color: Colors.white54),
-                  ),
-                ),
-              ),
+              BookCover(
+                  slug: novel.slug, title: novel.title, width: _coverWidth),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -497,56 +530,204 @@ class _NovelCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         novel.author!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppColors.textMuted,
-                          fontStyle: FontStyle.italic,
-                          fontSize: 12,
+                          fontSize: 13,
                         ),
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.menu_book,
-                          size: 14,
-                          color: AppColors.textMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${novel.chapterCount ?? "?"} chapters',
-                          style: const TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                        if (lastChapter != null) ...[
-                          const SizedBox(width: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.success.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              'Ch. $lastChapter',
-                              style: const TextStyle(
-                                color: AppColors.success,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                    const SizedBox(height: AppSpace.md),
+                    Text(
+                      lastChapter != null
+                          ? 'Chapter $lastChapter${total != null ? ' of $total' : ''}'
+                          : '${total ?? "?"} chapters · not started',
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12,
+                      ),
                     ),
+                    if (fraction != null) ...[
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: fraction,
+                          minHeight: 3,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Centered icon + title + body (+ optional action) for empty / error states.
+class _MessageState extends StatelessWidget {
+  const _MessageState({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.action,
+  });
+  final IconData icon;
+  final String title;
+  final String body;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: AppColors.primary),
+            const SizedBox(height: AppSpace.lg),
+            Text(title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: AppSpace.sm),
+            Text(body,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: AppColors.textMuted, height: 1.45)),
+            if (action != null) ...[
+              const SizedBox(height: AppSpace.xl),
+              action!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One-tap resume: cover, chapter, the last sentence heard, and a play
+/// button that resumes audio at that exact paragraph. Tapping the card opens
+/// the reader scrolled to the same spot.
+class _ContinueHero extends ConsumerWidget {
+  const _ContinueHero({required this.novel, required this.position});
+  final Novel novel;
+  final LastPosition position;
+
+  Chapter get _chapter => Chapter(
+        chapterNumber: position.chapter,
+        chapterTitle: position.chapterTitle.isNotEmpty
+            ? position.chapterTitle
+            : 'Chapter ${position.chapter}',
+      );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isLoaded = ref.watch(audioStateProvider.select((s) =>
+        s.novel?.slug == novel.slug &&
+        s.chapter?.chapterNumber == position.chapter &&
+        s.currentIndex != null));
+    final isPlaying = ref.watch(audioStateProvider.select((s) => s.isPlaying));
+    final preview = position.preview.trim();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.lg),
+      child: Material(
+        color: AppColors.cardDark,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push(
+            '/reader',
+            extra: ReaderArgs(
+              novel: novel,
+              chapter: _chapter,
+              startParagraph: position.paragraph,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.lg),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BookCover(slug: novel.slug, title: novel.title, width: 72),
+                const SizedBox(width: AppSpace.lg),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('CONTINUE LISTENING',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.0,
+                            color: AppColors.primary,
+                          )),
+                      const SizedBox(height: 6),
+                      Text(novel.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text('Chapter ${position.chapter}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textMuted)),
+                      if (preview.isNotEmpty) ...[
+                        const SizedBox(height: AppSpace.sm),
+                        Text(
+                          '“$preview”',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppText.serifFamily,
+                            fontFamilyFallback: AppText.serifFallback,
+                            fontSize: 13,
+                            height: 1.45,
+                            fontStyle: FontStyle.italic,
+                            color: AppColors.textDark.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpace.sm),
+                IconButton.filled(
+                  tooltip: isLoaded && isPlaying ? 'Pause' : 'Resume',
+                  iconSize: 28,
+                  icon: Icon(isLoaded && isPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded),
+                  onPressed: () {
+                    final coord = ref.read(playbackCoordinatorProvider);
+                    if (isLoaded) {
+                      coord.toggle();
+                    } else {
+                      final messenger = ScaffoldMessenger.of(context);
+                      coord
+                          .playChapterParagraph(
+                            novel: novel,
+                            chapter: _chapter,
+                            paragraphIndex: position.paragraph,
+                          )
+                          .catchError((Object _) {
+                        messenger.showSnackBar(const SnackBar(
+                          content: Text("Couldn't load that chapter. "
+                              'Check your connection and try again.'),
+                        ));
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),

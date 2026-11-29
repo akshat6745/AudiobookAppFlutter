@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 1. `.ai-context/CODE_INDEX.md` — one line per `lib/` file and a "where to look for X" table.
 2. `.ai-context/CONTEXT.md` — architecture, invariants, Hindi narration, build/signing.
 3. `.ai-context/CHANGES.md` — dated log of recent changes.
+4. `docs/PRODUCT_AUDIT.md` — product/design audit, design tokens ("Lamplight"), prioritised roadmap. Read before UI work.
 Backend: `../AudioBookPython/CLAUDE.md` (the local backend checkout is **not** the deployed code).
 
 ## Project

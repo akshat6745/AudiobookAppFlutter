@@ -1,16 +1,20 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
+import '../providers/sleep_timer_provider.dart';
 import '../providers/tts_engine_provider.dart';
 import '../providers/voice_preferences_provider.dart';
 import '../services/tts/hindi_voices.dart';
 import '../services/tts/kokoro_voices.dart';
 import '../services/tts/remote_tts_engine.dart';
 import '../services/tts/sherpa_onnx_tts_engine.dart';
+import '../router.dart';
 import '../theme/app_theme.dart';
+import 'book_cover.dart';
 import 'online_voice_picker.dart';
 import 'tts_mode_selector.dart';
 import 'voice_picker.dart';
@@ -27,69 +31,92 @@ Future<void> showNowPlayingModal(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: false,
     backgroundColor: AppColors.surfaceDark,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
     builder: (_) => const NowPlayingModal(),
   );
 }
 
+/// Full player. Hierarchy: what you're listening to → where you are in the
+/// chapter → transport → speed / sleep / read-along. Voice & engine settings
+/// are still here but collapsed — they're set once, not every session.
 class NowPlayingModal extends ConsumerWidget {
   const NowPlayingModal({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DraggableScrollableSheet(
-      initialChildSize: 0.85,
+      initialChildSize: 0.9,
       minChildSize: 0.5,
       maxChildSize: 0.95,
       expand: false,
       builder: (_, controller) => SingleChildScrollView(
         controller: controller,
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        padding: const EdgeInsets.fromLTRB(
+            AppSpace.gutter, AppSpace.md, AppSpace.gutter, AppSpace.xxl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Center(
               child: Container(
-                width: 40,
+                width: 36,
                 height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
+                margin: const EdgeInsets.only(bottom: AppSpace.xl),
                 decoration: BoxDecoration(
-                  color: AppColors.textMuted,
+                  color: AppColors.outline,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
             const _Header(),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpace.xl),
             const _ParagraphCard(),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpace.lg),
+            const _ChapterProgress(),
+            const SizedBox(height: AppSpace.md),
             const _TransportRow(),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpace.lg),
+            const _QuickActions(),
+            const SizedBox(height: AppSpace.xl),
             const _SectionLabel(label: 'Playback speed'),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpace.sm),
             const _SpeedChips(),
-            const SizedBox(height: 20),
-            const _PresetsRow(),
-            const _SectionLabel(label: 'Voice generation'),
-            const SizedBox(height: 8),
-            const TtsModeSelector(),
-            const SizedBox(height: 6),
-            const _EngineStatusBanner(),
-            const SizedBox(height: 20),
-            const _SectionLabel(label: 'Narrator voice'),
-            const SizedBox(height: 8),
-            const _VoiceChips(role: _VoiceRole.narrator),
-            const SizedBox(height: 20),
-            const _SectionLabel(label: 'Dialogue voice'),
-            const SizedBox(height: 8),
-            const _VoiceChips(role: _VoiceRole.dialogue),
-            const SizedBox(height: 20),
-            const _SectionLabel(label: 'Hindi voice'),
-            const SizedBox(height: 8),
-            const _HindiVoiceChips(),
+            const SizedBox(height: AppSpace.lg),
+            Theme(
+              // ExpansionTile draws dividers by default; we want it flush.
+              data: Theme.of(context)
+                  .copyWith(dividerColor: Colors.transparent),
+              child: const ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.only(bottom: AppSpace.lg),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                leading: Icon(Icons.record_voice_over_outlined),
+                title: Text('Voices & narration'),
+                subtitle: Text('Narrator, dialogue, Hindi, online/offline',
+                    style: TextStyle(
+                        fontSize: 12, color: AppColors.textMuted)),
+                children: [
+                  _PresetsRow(),
+                  _SectionLabel(label: 'Voice generation'),
+                  SizedBox(height: AppSpace.sm),
+                  TtsModeSelector(),
+                  SizedBox(height: 6),
+                  _EngineStatusBanner(),
+                  SizedBox(height: 20),
+                  _SectionLabel(label: 'Narrator voice'),
+                  SizedBox(height: AppSpace.sm),
+                  _VoiceChips(role: _VoiceRole.narrator),
+                  SizedBox(height: 20),
+                  _SectionLabel(label: 'Dialogue voice'),
+                  SizedBox(height: AppSpace.sm),
+                  _VoiceChips(role: _VoiceRole.dialogue),
+                  SizedBox(height: 20),
+                  _SectionLabel(label: 'Hindi voice'),
+                  SizedBox(height: AppSpace.sm),
+                  _HindiVoiceChips(),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -102,40 +129,51 @@ class _Header extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(audioStateProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final novel = ref.watch(audioStateProvider.select((s) => s.novel));
+    final chapter = ref.watch(audioStateProvider.select((s) => s.chapter));
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(
-          state.novel?.title ?? 'Now Playing',
-          style: const TextStyle(
-            fontSize: 12,
-            color: AppColors.textMuted,
+        if (novel != null)
+          BookCover(slug: novel.slug, title: novel.title, width: 84),
+        const SizedBox(width: AppSpace.lg),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                novel?.title ?? 'Now Playing',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w600, height: 1.2),
+              ),
+              if (novel?.author != null) ...[
+                const SizedBox(height: 2),
+                Text(novel!.author!,
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.textMuted)),
+              ],
+              const SizedBox(height: AppSpace.sm),
+              Text(
+                chapter == null
+                    ? ''
+                    : 'Chapter ${chapter.chapterNumber}'
+                        '${chapter.chapterTitle.isEmpty ? '' : ' · ${chapter.chapterTitle}'}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.primary, height: 1.3),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          state.chapter?.chapterTitle ?? '',
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        if (state.currentIndex != null) ...[
-          const SizedBox(height: 2),
-          Text(
-            'Paragraph ${state.currentIndex}',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textMuted,
-            ),
-          ),
-        ],
       ],
     );
   }
 }
 
+/// The sentence being narrated, set like a quote from the book.
 class _ParagraphCard extends ConsumerWidget {
   const _ParagraphCard();
 
@@ -147,15 +185,76 @@ class _ParagraphCard extends ConsumerWidget {
         ? state.content[idx]
         : 'Nothing playing';
     return Container(
-      padding: const EdgeInsets.all(16),
+      constraints: const BoxConstraints(maxHeight: 220),
+      padding: const EdgeInsets.all(AppSpace.lg),
       decoration: BoxDecoration(
         color: AppColors.cardDark,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 15, height: 1.55),
+      child: SingleChildScrollView(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          child: Text(
+            text,
+            key: ValueKey(idx),
+            style: const TextStyle(
+              fontFamily: AppText.serifFamily,
+              fontFamilyFallback: AppText.serifFallback,
+              fontSize: 16,
+              height: 1.6,
+            ),
+          ),
+        ),
       ),
+    );
+  }
+}
+
+/// Approximate narration rate at 1x, used only for the "~N min left" hint.
+/// Labelled approximate in the UI so it never over-promises.
+const _charsPerMinuteAt1x = 900.0;
+
+/// Paragraph position within the chapter plus an estimated time remaining.
+class _ChapterProgress extends ConsumerWidget {
+  const _ChapterProgress();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(audioStateProvider);
+    final idx = state.currentIndex;
+    final total = state.content.length;
+    if (idx == null || total == 0) return const SizedBox.shrink();
+    final remainingChars = state.content
+        .skip(idx)
+        .fold<int>(0, (sum, p) => sum + p.length);
+    final speed = state.playbackSpeed <= 0 ? 1.0 : state.playbackSpeed;
+    final minutes = (remainingChars / (_charsPerMinuteAt1x * speed)).ceil();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(
+            value: total > 1 ? idx / (total - 1) : 0,
+            minHeight: 4,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Text(
+              // Index 0 is the chapter title line, so paragraphs are 1-based.
+              idx == 0 ? 'Chapter title' : 'Paragraph $idx of ${total - 1}',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+            const Spacer(),
+            Text(
+              '~$minutes min left in chapter',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -172,45 +271,175 @@ class _TransportRow extends ConsumerWidget {
       builder: (_, snap) {
         final playing = snap.data?.playing ?? false;
         return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             IconButton(
-              iconSize: 36,
-              icon: const Icon(Icons.skip_previous),
-              onPressed: coord.playPrevious,
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              iconSize: 64,
-              icon: Icon(
-                playing
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_fill,
-                color: AppColors.primary,
-              ),
-              onPressed: coord.toggle,
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              iconSize: 36,
-              icon: const Icon(Icons.skip_next),
-              onPressed: coord.playNext,
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              iconSize: 36,
+              iconSize: 28,
               tooltip: 'Stop and close',
-              icon: const Icon(Icons.stop_circle_outlined),
+              icon: const Icon(Icons.stop_rounded,
+                  color: AppColors.textMuted),
               onPressed: () async {
                 await coord.stop();
-                // Dismiss the modal once playback is fully torn down so
-                // the user lands back on whatever screen was beneath.
+                // Dismiss once playback is fully torn down.
                 if (context.mounted) Navigator.of(context).maybePop();
               },
             ),
+            IconButton(
+              iconSize: 36,
+              tooltip: 'Previous paragraph',
+              icon: const Icon(Icons.skip_previous_rounded),
+              onPressed: coord.playPrevious,
+            ),
+            SizedBox(
+              width: 72,
+              height: 72,
+              child: IconButton.filled(
+                tooltip: playing ? 'Pause' : 'Play',
+                iconSize: 40,
+                icon: Icon(playing
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded),
+                onPressed: coord.toggle,
+              ),
+            ),
+            IconButton(
+              iconSize: 36,
+              tooltip: 'Next paragraph',
+              icon: const Icon(Icons.skip_next_rounded),
+              onPressed: coord.playNext,
+            ),
+            const _SleepTimerButton(),
           ],
         );
       },
+    );
+  }
+}
+
+/// Sleep timer entry point. Shows a live countdown while a timed sleep is
+/// set, or a moon badge for "end of chapter".
+class _SleepTimerButton extends ConsumerWidget {
+  const _SleepTimerButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final timer = ref.watch(sleepTimerProvider);
+    final icon = Icon(
+      timer.isActive ? Icons.bedtime : Icons.bedtime_outlined,
+      color: timer.isActive ? AppColors.primary : AppColors.textMuted,
+    );
+    return IconButton(
+      iconSize: 28,
+      tooltip: 'Sleep timer',
+      icon: timer.mode == SleepTimerMode.duration
+          ? StreamBuilder<int>(
+              // Rebuild once a second only while a countdown is running.
+              stream: Stream.periodic(const Duration(seconds: 1), (i) => i),
+              builder: (_, __) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  icon,
+                  Text(formatCountdown(timer.remaining()!),
+                      style: const TextStyle(
+                          fontSize: 10, color: AppColors.primary)),
+                ],
+              ),
+            )
+          : icon,
+      onPressed: () => _showSleepTimerSheet(context, ref),
+    );
+  }
+}
+
+Future<void> _showSleepTimerSheet(BuildContext context, WidgetRef ref) {
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (ctx) {
+      final timer = ref.read(sleepTimerProvider);
+      final notifier = ref.read(sleepTimerProvider.notifier);
+      void pick(VoidCallback action) {
+        action();
+        Navigator.of(ctx).pop();
+      }
+
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Sleep timer',
+                  style:
+                      TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            ),
+            for (final d in SleepTimerNotifier.presets)
+              ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: Text('${d.inMinutes} minutes'),
+                onTap: () => pick(() => notifier.setDuration(d)),
+              ),
+            ListTile(
+              leading: const Icon(Icons.bookmark_outline),
+              title: const Text('End of chapter'),
+              trailing: timer.mode == SleepTimerMode.endOfChapter
+                  ? const Icon(Icons.check, color: AppColors.primary)
+                  : null,
+              onTap: () => pick(notifier.setEndOfChapter),
+            ),
+            if (timer.isActive)
+              ListTile(
+                leading: const Icon(Icons.close, color: AppColors.error),
+                title: const Text('Turn off timer',
+                    style: TextStyle(color: AppColors.error)),
+                onTap: () => pick(notifier.cancel),
+              ),
+            const SizedBox(height: AppSpace.sm),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Secondary actions under the transport.
+class _QuickActions extends ConsumerWidget {
+  const _QuickActions();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Center(
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.menu_book_outlined, size: 18),
+        label: const Text('Read along'),
+        onPressed: () {
+          final s = ref.read(audioStateProvider);
+          final novel = s.novel;
+          final chapter = s.chapter;
+          if (novel == null || chapter == null) return;
+          final args = ReaderArgs(
+            novel: novel,
+            chapter: chapter,
+            startParagraph: s.currentIndex,
+          );
+          // Capture the router before popping the sheet; its context goes
+          // away with the sheet.
+          final router = GoRouter.of(context);
+          // Read the location from the router: a modal sheet has no
+          // GoRouterState of its own.
+          final onReader =
+              router.routerDelegate.currentConfiguration.uri.path ==
+                  '/reader';
+          Navigator.of(context).pop();
+          // Swap an already-open reader (possibly a different chapter) for
+          // the playing one instead of stacking readers.
+          if (onReader) {
+            router.pushReplacement('/reader', extra: args);
+          } else {
+            router.push('/reader', extra: args);
+          }
+        },
+      ),
     );
   }
 }

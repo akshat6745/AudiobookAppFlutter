@@ -33,7 +33,7 @@ class MainShell extends StatelessWidget {
           NavigationDestination(
             icon: Icon(Icons.library_books_outlined),
             selectedIcon: Icon(Icons.library_books),
-            label: 'Novels',
+            label: 'Library',
           ),
           NavigationDestination(
             icon: Icon(Icons.download_outlined),

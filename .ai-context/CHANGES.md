@@ -4,6 +4,22 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-11-29 — Product audit + "Lamplight" design foundation and P0 UX
+
+- `docs/PRODUCT_AUDIT.md`: full product/design audit, prioritised list, roadmap.
+- `theme/app_theme.dart`: Lamplight palette (same `AppColors` names, new values), `AppSpace`, `AppRadius`, `AppText` (platform serif), component themes (nav bar, sheets w/ drag handle, chips, snackbars, dialogs, slider). Sheets that draw their own handle pass `showDragHandle: false`.
+- `widgets/book_cover.dart`: shared 2:3 cover with typographic fallback.
+- `providers/sleep_timer_provider.dart`: 15/30/45/60 min + end of chapter. End-of-chapter is enforced in `PlaybackCoordinator._onAutoAdvance` (natural advance only; manual next still crosses). `coordinator.pause()` added; `stop()` cancels the timer.
+- `providers/reader_settings_provider.dart`: persisted font size + serif/sans (`StorageKeys.readerSettings`).
+- `last_position_provider.dart`: `LastPosition.chapterTitle` (back-compatible).
+- Reader: continuous text (no per-paragraph cards), serif default 18/1.65, max width 680, two-line app bar, settings sheet = type only + speed.
+- Mini player: cover, book · chapter, play/pause, next, hairline progress; ✕ replaced by swipe-to-dismiss; "open chapter" moved to player's "Read along" (opens at current paragraph).
+- Now Playing: cover header, quoted current paragraph, paragraph x of y + ~min left, transport w/ sleep timer, voice settings collapsed in "Voices & narration".
+- Library: header "+" upload, "Continue listening" hero (resume exact paragraph, one tap), progress bar per book, distinct empty-shelf / no-match / offline states. Tab renamed "Library".
+- Chapter list: Continue card now passes `LastPosition` and opens at the exact paragraph.
+- Tests: `test/sleep_timer_and_reader_settings_test.dart` (9).
+
+
 ## 2026-11-13 — Fix last-second pause, notification auto-resume, and earphone replay
 
 - `audio_handler.dart`:

@@ -25,7 +25,7 @@ class ContinueReadingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-      color: AppColors.surfaceDark,
+      color: AppColors.cardDark,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -39,7 +39,7 @@ class ContinueReadingCard extends StatelessWidget {
                   Icon(Icons.bookmark, color: AppColors.primary, size: 18),
                   SizedBox(width: 8),
                   Text(
-                    'CONTINUE READING',
+                    'CONTINUE',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -55,7 +55,7 @@ class ContinueReadingCard extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 position != null
-                    ? 'Chapter $chapterNumber \u00b7 Paragraph ${position!.paragraph}'
+                    ? 'Chapter $chapterNumber \u00b7 paragraph ${position!.paragraph}'
                     : 'Chapter $chapterNumber: $chapterTitle',
                 style: const TextStyle(
                   fontSize: 14,
@@ -65,10 +65,13 @@ class ContinueReadingCard extends StatelessWidget {
               if (position != null && position!.preview.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  position!.preview,
+                  '\u201c${position!.preview.trim()}\u201d',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
+                    fontFamily: AppText.serifFamily,
+                    fontFamilyFallback: AppText.serifFallback,
+                    fontStyle: FontStyle.italic,
                     fontSize: 13,
                     color: AppColors.textMuted,
                     height: 1.4,

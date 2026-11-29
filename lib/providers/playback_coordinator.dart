@@ -14,6 +14,7 @@ import '../widget/audiobook_home_widget.dart';
 import 'audio_providers.dart';
 import 'last_position_provider.dart';
 import 'progress_providers.dart';
+import 'sleep_timer_provider.dart';
 import 'tts_engine_provider.dart';
 
 /// Coordinates high-level playback operations: loading a chapter, playing
@@ -212,6 +213,7 @@ class PlaybackCoordinator {
             chapter: chapter.chapterNumber,
             paragraph: index,
             preview: audio.content[index],
+            chapterTitle: chapter.chapterTitle,
           );
     }
 
@@ -233,6 +235,13 @@ class PlaybackCoordinator {
     final playing =
         _handler.playbackState.valueOrNull?.playing ?? _handler.wantsPlayback;
     _ref.read(audioStateProvider.notifier).setIsPlaying(playing);
+    _pushWidgetState();
+  }
+
+  /// Explicit pause (sleep timer expiry). Unlike [toggle], never resumes.
+  Future<void> pause() async {
+    await _handler.pause();
+    _ref.read(audioStateProvider.notifier).setIsPlaying(false);
     _pushWidgetState();
   }
 
@@ -265,6 +274,7 @@ class PlaybackCoordinator {
   /// resets the UI-facing audio state so the mini-player and any
   /// paragraph highlights disappear.
   Future<void> stop() async {
+    _ref.read(sleepTimerProvider.notifier).cancel();
     await _handler.stopFromCoordinator();
     _ref.read(audioStateProvider.notifier).reset();
     // Push an empty widget state so the home-screen widget shows nothing
@@ -283,6 +293,13 @@ class PlaybackCoordinator {
   Future<bool> _onAutoAdvance(int from, int to) async {
     final s = _ref.read(audioStateProvider);
     if (to >= s.content.length) {
+      // "End of chapter" sleep timer: stop at the boundary instead of
+      // loading the next chapter. Only the natural auto-advance path checks
+      // this — a manual / remote "next" still crosses chapters.
+      if (_ref.read(sleepTimerProvider.notifier).consumeEndOfChapter()) {
+        await pause();
+        return true;
+      }
       await _loadAndPlayNextChapter();
       return true;
     }

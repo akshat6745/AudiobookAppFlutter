@@ -12,6 +12,7 @@ import '../providers/audio_providers.dart';
 import '../providers/download_providers.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
+import '../providers/reader_settings_provider.dart';
 import '../providers/tts_engine_provider.dart';
 import '../router.dart';
 import '../services/chapter_api.dart';
@@ -47,7 +48,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final _itemKeys = <int, GlobalKey>{};
   static const _maxItemKeys = 80;
   static const _itemKeyWindow = 40;
-  double _fontSize = 16;
   bool _initialized = false;
   bool _autoScrolling = false;
   bool _followMode = false;
@@ -265,9 +265,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'Ch ${widget.chapter.chapterNumber}',
-          style: const TextStyle(fontSize: 16),
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.novel.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textMuted),
+            ),
+            Text(
+              'Chapter ${widget.chapter.chapterNumber}',
+              style: const TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ],
         ),
         actions: [
           _ChapterNavButton(
@@ -322,8 +337,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             onPressed: downloaded || downloading ? null : _startDownload,
           ),
           IconButton(
+            tooltip: 'Reading settings',
             onPressed: () => _showSettings(context),
-            icon: const Icon(Icons.settings),
+            icon: const Icon(Icons.text_fields),
           ),
         ],
       ),
@@ -373,50 +389,79 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ),
       );
     }
+    final settings = ref.watch(readerSettingsProvider);
+    final family = settings.serif ? AppText.serifFamily : null;
+    final fallback = settings.serif ? AppText.serifFallback : null;
     return NotificationListener<ScrollStartNotification>(
       onNotification: _onUserScroll,
-      child: ListView.builder(
-        controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
-        itemCount: _displayContent.length,
-        itemBuilder: (_, index) {
-          final key = _itemKeys.putIfAbsent(index, () => GlobalKey());
-          _pruneItemKeys(index);
-          // Highlight ONLY when the audio state belongs to this chapter
-          // AND the active index matches. This is the core fix for the
-          // stale-highlight-across-chapters bug.
-          final isActive = isThisChapter && currentIndex == index;
-          final isTitle = index == 0;
-          return Container(
-            key: key,
-            margin: const EdgeInsets.symmetric(vertical: 6),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isActive
-                  ? AppColors.primary.withOpacity(0.12)
-                  : AppColors.cardDark,
-              borderRadius: BorderRadius.circular(8),
-              border: isActive
-                  ? const Border(
+      child: Center(
+        // Comfortable measure on tablets / landscape: ~65–75 chars per line.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView.builder(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.sm, AppSpace.lg, AppSpace.sm, 140),
+            itemCount: _displayContent.length,
+            itemBuilder: (_, index) {
+              final key = _itemKeys.putIfAbsent(index, () => GlobalKey());
+              _pruneItemKeys(index);
+              // Highlight ONLY when the audio state belongs to this chapter
+              // AND the active index matches — never paint another chapter's
+              // playback onto this screen.
+              final isActive = isThisChapter && currentIndex == index;
+              final isTitle = index == 0;
+              return Semantics(
+                key: key,
+                button: true,
+                hint: 'Double tap to listen from here',
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  margin: EdgeInsets.only(bottom: isTitle ? AppSpace.lg : 2),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? AppColors.primary.withValues(alpha: 0.10)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppSpace.sm),
+                    border: Border(
                       left: BorderSide(
-                          color: AppColors.primary, width: 3),
-                    )
-                  : null,
-            ),
-            child: InkWell(
-              onTap: () => _onParagraphTap(index),
-              child: Text(
-                _displayContent[index],
-                style: TextStyle(
-                  fontSize: isTitle ? _fontSize + 6 : _fontSize,
-                  fontWeight:
-                      isTitle ? FontWeight.bold : FontWeight.normal,
-                  height: 1.5,
+                        color: isActive
+                            ? AppColors.primary
+                            : Colors.transparent,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppSpace.sm),
+                    onTap: () => _onParagraphTap(index),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.md, vertical: AppSpace.sm),
+                      child: Text(
+                        _displayContent[index],
+                        style: TextStyle(
+                          fontFamily: family,
+                          fontFamilyFallback: fallback,
+                          fontSize: isTitle
+                              ? settings.fontSize + 6
+                              : settings.fontSize,
+                          fontWeight:
+                              isTitle ? FontWeight.w600 : FontWeight.normal,
+                          height: isTitle ? 1.3 : 1.65,
+                          color: isActive || isTitle
+                              ? AppColors.textDark
+                              : AppColors.textDark.withValues(alpha: 0.88),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          );
-        },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -506,44 +551,52 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setModal) => Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Reader Settings',
+              const Text('Reading',
                   style:
-                      TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Font size'),
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.remove),
-                        onPressed: () {
-                          if (_fontSize > 12) {
-                            setState(() => _fontSize--);
-                            setModal(() {});
-                          }
-                        },
-                      ),
-                      Text('${_fontSize.toInt()}'),
-                      IconButton(
-                        icon: const Icon(Icons.add),
-                        onPressed: () {
-                          if (_fontSize < 24) {
-                            setState(() => _fontSize++);
-                            setModal(() {});
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+              Consumer(builder: (_, ref, __) {
+                final settings = ref.watch(readerSettingsProvider);
+                final notifier = ref.read(readerSettingsProvider.notifier);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Text('Text size'),
+                        Expanded(
+                          child: Slider(
+                            min: ReaderSettings.minFont,
+                            max: ReaderSettings.maxFont,
+                            divisions: (ReaderSettings.maxFont -
+                                    ReaderSettings.minFont)
+                                .toInt(),
+                            value: settings.fontSize,
+                            label: '${settings.fontSize.toInt()}',
+                            onChanged: (v) => notifier
+                                .update(settings.copyWith(fontSize: v)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: true, label: Text('Serif')),
+                        ButtonSegment(value: false, label: Text('Sans')),
+                      ],
+                      selected: {settings.serif},
+                      onSelectionChanged: (v) =>
+                          notifier.update(settings.copyWith(serif: v.first)),
+                    ),
+                    const SizedBox(height: AppSpace.md),
+                  ],
+                );
+              }),
               const Divider(),
               const Text('Playback speed'),
               StreamBuilder<PlaybackState>(

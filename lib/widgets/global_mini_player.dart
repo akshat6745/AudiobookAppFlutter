@@ -1,14 +1,18 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
-import '../router.dart';
+import '../providers/sleep_timer_provider.dart';
 import '../theme/app_theme.dart';
+import 'book_cover.dart';
 import 'now_playing_modal.dart';
 
+/// Compact player: cover, book · chapter, play/pause, next paragraph, and a
+/// hairline chapter-progress bar. Tap opens the full player (which has
+/// "Read along", previous, stop). Swipe sideways to stop and dismiss — this
+/// replaces the old ✕ button that sat next to play and was easy to hit.
 class GlobalMiniPlayer extends ConsumerWidget {
   const GlobalMiniPlayer({super.key});
 
@@ -18,9 +22,7 @@ class GlobalMiniPlayer extends ConsumerWidget {
     // needs to sit above that screen's own bottom inset), so pushing a new
     // route on top leaves the ones underneath mounted-but-invisible in the
     // Navigator stack. Short-circuit before subscribing to anything when
-    // this instance isn't the visible route — otherwise every mini player
-    // ever pushed keeps rebuilding on each playback tick for the lifetime
-    // of the screen below it.
+    // this instance isn't the visible route.
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return const SizedBox.shrink();
 
@@ -29,142 +31,140 @@ class GlobalMiniPlayer extends ConsumerWidget {
 
     final handler = ref.watch(audioHandlerProvider);
     final coord = ref.read(playbackCoordinatorProvider);
-    final content = audioState.content;
+    final sleepActive =
+        ref.watch(sleepTimerProvider.select((s) => s.isActive));
+    final novel = audioState.novel;
     final index = audioState.currentIndex!;
-    final preview = index < content.length ? content[index] : '';
+    final total = audioState.content.length;
+    final progress = total > 1 ? index / (total - 1) : 0.0;
 
     return SafeArea(
       top: false,
       left: false,
       right: false,
       child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Material(
-          color: AppColors.surfaceDark,
-          elevation: 8,
-          borderRadius: BorderRadius.circular(12),
-          child: StreamBuilder<PlaybackState>(
-            stream: handler.playbackState,
-            builder: (context, snapshot) {
-              final playing = snapshot.data?.playing ?? false;
-              return Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Open chapter',
-                      icon: const Icon(Icons.menu_book,
-                          color: AppColors.primary),
-                      onPressed: () => _openChapter(context, audioState),
-                    ),
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => showNowPlayingModal(context),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 4, vertical: 6),
+        padding: const EdgeInsets.fromLTRB(AppSpace.sm, 0, AppSpace.sm, AppSpace.sm),
+        child: Dismissible(
+          key: ValueKey('mini-${novel?.slug}-${audioState.chapter?.chapterNumber}'),
+          direction: DismissDirection.horizontal,
+          // Await the stop so the audio state is reset (and this widget
+          // collapses to SizedBox) before Dismissible finishes.
+          confirmDismiss: (_) async {
+            await coord.stop();
+            return true;
+          },
+          child: Material(
+            color: AppColors.cardDark,
+            elevation: 16,
+            shadowColor: Colors.black54,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => showNowPlayingModal(context),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 2,
+                    backgroundColor: Colors.transparent,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+                    child: Row(
+                      children: [
+                        if (novel != null)
+                          BookCover(
+                              slug: novel.slug, title: novel.title, width: 30),
+                        const SizedBox(width: AppSpace.md),
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                audioState.chapter?.chapterTitle ?? '',
+                                novel?.title ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                preview,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textMuted,
-                                ),
+                              Row(
+                                children: [
+                                  if (sleepActive) ...[
+                                    const Icon(Icons.bedtime,
+                                        size: 12, color: AppColors.primary),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      'Chapter ${audioState.chapter?.chapterNumber ?? ''}'
+                                      '${(audioState.chapter?.chapterTitle ?? '').isEmpty ? '' : ' · ${audioState.chapter!.chapterTitle}'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: coord.playPrevious,
-                    ),
-                    Builder(builder: (_) {
-                      final ps = snapshot.data;
-                      final loading = ps != null &&
-                          !playing &&
-                          (ps.processingState ==
-                                  AudioProcessingState.loading ||
-                              ps.processingState ==
-                                  AudioProcessingState.buffering);
-                      if (loading) {
-                        return const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        );
-                      }
-                      return IconButton(
-                        icon: Icon(
-                          playing
-                              ? Icons.pause_circle
-                              : Icons.play_circle,
-                          size: 36,
-                          color: AppColors.primary,
+                        StreamBuilder<PlaybackState>(
+                          stream: handler.playbackState,
+                          builder: (context, snapshot) {
+                            final ps = snapshot.data;
+                            final playing = ps?.playing ?? false;
+                            final loading = ps != null &&
+                                !playing &&
+                                (ps.processingState ==
+                                        AudioProcessingState.loading ||
+                                    ps.processingState ==
+                                        AudioProcessingState.buffering);
+                            if (loading) {
+                              return const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2.5),
+                                ),
+                              );
+                            }
+                            return IconButton(
+                              tooltip: playing ? 'Pause' : 'Play',
+                              icon: Icon(
+                                playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 32,
+                                color: AppColors.textDark,
+                              ),
+                              onPressed: coord.toggle,
+                            );
+                          },
                         ),
-                        onPressed: coord.toggle,
-                      );
-                    }),
-                    IconButton(
-                      icon: const Icon(Icons.skip_next),
-                      onPressed: coord.playNext,
+                        IconButton(
+                          tooltip: 'Next paragraph',
+                          icon: const Icon(Icons.skip_next_rounded),
+                          onPressed: coord.playNext,
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: 'Stop and close player',
-                      icon: const Icon(Icons.close),
-                      // Full stop: tears down MediaSession + notification,
-                      // resets paragraph highlight, hides mini player.
-                      onPressed: coord.stop,
-                    ),
-                  ],
-                ),
-              );
-            },
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
     );
-  }
-
-  void _openChapter(BuildContext context, AudioState s) {
-    final novel = s.novel;
-    final chapter = s.chapter;
-    if (novel == null || chapter == null) return;
-    final args = ReaderArgs(novel: novel, chapter: chapter);
-    // If we're already on a /reader route, swap it for the *playing*
-    // chapter rather than no-oping (the previous behavior, which made
-    // sense when the reader rendered the audio state's content but
-    // breaks now that each reader screen owns its own display content
-    // — tapping the book icon from a different chapter's reader was
-    // doing nothing). pushReplacement keeps the back stack tidy.
-    if (GoRouterState.of(context).uri.path == '/reader') {
-      context.pushReplacement('/reader', extra: args);
-    } else {
-      context.push('/reader', extra: args);
-    }
   }
 }
