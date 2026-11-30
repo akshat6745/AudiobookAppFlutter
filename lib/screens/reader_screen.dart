@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../lumen/aura_palette.dart';
 import '../lumen/lumen_settings.dart';
 import '../lumen/lumen_tokens.dart';
+import '../lumen/playback_pulse.dart';
 import '../lumen/word_light.dart';
 import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
@@ -177,10 +179,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!_scroll.hasClients) return;
     _autoScrolling = true;
     try {
-      // Retry up to 3 passes: if the target isn't built yet, jump to an
-      // estimated offset based on the current average item height, wait a
-      // frame, recompute (now with more measurements), and try again.
-      for (var attempt = 0; attempt < 3; attempt++) {
+      // A far-away paragraph isn't built yet, so there's nothing to scroll
+      // to. Estimate its offset from the nearest built paragraph (real
+      // position + average height for the gap), jump there, let the list
+      // build, and repeat; each pass lands closer until it exists, then
+      // centre it exactly. (Estimating from the very top drifts badly on
+      // long chapters, which is why recentering used to land elsewhere.)
+      for (var attempt = 0; attempt < 12; attempt++) {
         final ctx = _itemKeys[index]?.currentContext;
         if (ctx != null) {
           // ignore: use_build_context_synchronously
@@ -195,11 +200,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final position = _scroll.position;
         final viewport = position.viewportDimension;
         final avgH = _averageItemHeight();
-        final estOffset = (avgH * index - viewport / 2 + avgH / 2).clamp(
-          0.0,
-          position.maxScrollExtent,
-        );
-        _scroll.jumpTo(estOffset);
+        double? anchorOffset;
+        var anchorIndex = 0;
+        var best = 1 << 30;
+        _itemKeys.forEach((i, k) {
+          final box = k.currentContext?.findRenderObject();
+          if (box is! RenderBox || !box.hasSize || !box.attached) return;
+          final d = (i - index).abs();
+          if (d >= best) return;
+          final vp = RenderAbstractViewport.maybeOf(box);
+          if (vp == null) return;
+          best = d;
+          anchorIndex = i;
+          anchorOffset = vp.getOffsetToReveal(box, 0).offset;
+        });
+        final est = (anchorOffset ?? 0) +
+            (index - (anchorOffset == null ? 0 : anchorIndex)) * avgH -
+            viewport / 2 +
+            avgH / 2;
+        _scroll.jumpTo(est.clamp(0.0, position.maxScrollExtent));
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
       }
@@ -468,7 +487,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         lumen &&
         isThisChapter &&
         currentIndex != null &&
-        ref.watch(audioStateProvider.select((s) => s.isPlaying));
+        // Steady: the split-second stop between paragraphs must not drop
+        // focus mode and flash every paragraph back to full brightness.
+        ref.watch(steadyNarratingProvider);
     final scrolled = _userScrolledAt;
     final focusOn =
         narrating &&

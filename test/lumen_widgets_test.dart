@@ -12,6 +12,8 @@ import 'package:audiobook_app/lumen/login_intro.dart';
 import 'package:audiobook_app/lumen/lumen_chapter_tile.dart';
 import 'package:audiobook_app/lumen/lumen_settings.dart';
 import 'package:audiobook_app/lumen/lumen_tokens.dart';
+import 'package:audiobook_app/lumen/playback_pulse.dart';
+import 'package:audiobook_app/providers/audio_providers.dart';
 import 'package:audiobook_app/models/chapter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +34,31 @@ Widget _app(Widget child, {LumenTierChoice tier = LumenTierChoice.full}) {
 
 void main() {
   _effectTests();
+
+  testWidgets('a stop between paragraphs is not a pause; a real pause is',
+      (t) async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.listen(steadyNarratingProvider, (_, _) {});
+    final audio = c.read(audioStateProvider.notifier);
+    audio.setIsPlaying(true);
+    await t.pump();
+    expect(c.read(steadyNarratingProvider), isTrue);
+    // Next paragraph: stopped for 150 ms, then playing again.
+    audio.setIsPlaying(false);
+    await t.pump(const Duration(milliseconds: 150));
+    expect(c.read(steadyNarratingProvider), isTrue);
+    audio.setIsPlaying(true);
+    await t.pump(const Duration(seconds: 2));
+    expect(c.read(steadyNarratingProvider), isTrue);
+    // A real pause settles to off.
+    audio.setIsPlaying(false);
+    await t.pump(const Duration(seconds: 1));
+    expect(c.read(steadyNarratingProvider), isFalse);
+    // A tap shows at once.
+    c.read(steadyNarratingProvider.notifier).now(true);
+    expect(c.read(steadyNarratingProvider), isTrue);
+  });
 
   testWidgets('a spring back to 0 ends dismissed (player layer closes)', (t) async {
     final c = AnimationController(vsync: const TestVSync(), value: 1);

@@ -341,9 +341,9 @@ class _VoiceOrbState extends ConsumerState<VoiceOrb> {
 
     return Semantics(
       label: 'Voice orb',
-      value: state.isPlaying ? 'Playing' : 'Paused',
+      value: ref.watch(steadyNarratingProvider) ? 'Playing' : 'Paused',
       button: true,
-      onTap: coord.toggle,
+      onTap: () => lumenToggle(ref),
       customSemanticsActions: {
         const CustomSemanticsAction(label: 'Next paragraph'): coord.playNext,
         const CustomSemanticsAction(label: 'Previous paragraph'):
@@ -356,7 +356,7 @@ class _VoiceOrbState extends ConsumerState<VoiceOrb> {
         behavior: HitTestBehavior.opaque,
         onTap: () {
           if (_haptics) LumenHaptics.land();
-          coord.toggle();
+          lumenToggle(ref);
         },
         onLongPress: _cycleSleep,
         onScaleStart: _onStart,

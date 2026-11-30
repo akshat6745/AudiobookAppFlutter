@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/audio_providers.dart';
+import '../providers/playback_coordinator.dart';
 
 import '../services/audio_handler.dart';
 import 'lumen_fx.dart';
@@ -74,14 +75,40 @@ class PlaybackPulse extends ChangeNotifier {
     if (!_live) _stop();
   }
 
+  // Between paragraphs the player stops and loads the next file for a
+  // moment. Visually that's still narration: hold "playing" through short
+  // gaps, and only show loading if it lasts, so the orb doesn't flip shape.
+  static const _grace = Duration(milliseconds: 900);
+  Timer? _settle;
+
   void _onState(PlaybackState ps) {
     final wasLive = playing || loading;
-    playing = ps.playing;
-    loading = !ps.playing &&
+    final isLoading = !ps.playing &&
         (ps.processingState == AudioProcessingState.loading ||
             ps.processingState == AudioProcessingState.buffering);
+    if (ps.playing) {
+      _settle?.cancel();
+      _settle = null;
+      playing = true;
+      loading = false;
+    } else if (playing && _settle == null) {
+      _settle = Timer(_grace, () {
+        _settle = null;
+        final now = _handler.playbackState.valueOrNull;
+        if (now?.playing ?? false) return;
+        playing = false;
+        loading = now != null &&
+            (now.processingState == AudioProcessingState.loading ||
+                now.processingState == AudioProcessingState.buffering);
+        _sample(paused: true);
+        notifyListeners();
+      });
+      return;
+    } else if (!playing) {
+      loading = isLoading;
+    }
     if (!wasLive && (playing || loading)) _schedule();
-    if (!playing) {
+    if (!playing && _settle == null) {
       _sample(paused: true);
       notifyListeners();
     }
@@ -113,6 +140,7 @@ class PlaybackPulse extends ChangeNotifier {
 
   @override
   void dispose() {
+    _settle?.cancel();
     _stop();
     _life.dispose();
     _sub.cancel();
@@ -125,3 +153,48 @@ final playbackPulseProvider = Provider<PlaybackPulse>((ref) {
   ref.onDispose(pulse.dispose);
   return pulse;
 });
+
+/// "Is narration going on", ignoring the split-second stops between
+/// paragraphs. Turns on at once, off only after a real pause. For visuals
+/// that shouldn't flicker on every paragraph (the reader's focus mode).
+final steadyNarratingProvider =
+    StateNotifierProvider<_SteadyNarrating, bool>((ref) {
+  final n = _SteadyNarrating(ref.read(audioStateProvider).isPlaying);
+  ref.listen<bool>(audioStateProvider.select((s) => s.isPlaying),
+      (_, playing) => n.set(playing));
+  return n;
+});
+
+class _SteadyNarrating extends StateNotifier<bool> {
+  _SteadyNarrating(super.initial);
+  Timer? _t;
+
+  /// A user's own play/pause shows at once (no grace period).
+  void now(bool playing) {
+    _t?.cancel();
+    state = playing;
+  }
+
+  void set(bool playing) {
+    _t?.cancel();
+    if (playing) {
+      state = true;
+    } else {
+      _t = Timer(PlaybackPulse._grace, () => state = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+}
+
+/// Play/pause from a Lumen control: toggles and updates the steady state
+/// immediately, so the icon answers the tap without waiting.
+void lumenToggle(WidgetRef ref) {
+  final playing = ref.read(audioStateProvider).isPlaying;
+  ref.read(steadyNarratingProvider.notifier).now(!playing);
+  ref.read(playbackCoordinatorProvider).toggle();
+}

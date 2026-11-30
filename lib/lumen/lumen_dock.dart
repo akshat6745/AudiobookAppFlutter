@@ -16,6 +16,7 @@ import 'glass.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
+import 'playback_pulse.dart';
 import 'voice_orb.dart';
 import 'word_light.dart';
 
@@ -390,10 +391,6 @@ class _LumenDockState extends ConsumerState<LumenDock>
         from: _from,
         lite: lite,
         onClose: close,
-        onStop: () {
-          close();
-          ref.read(playbackCoordinatorProvider).stop();
-        },
         onDragUpdate: _dragUpdate,
         onDragEnd: _dragEnd,
       ),
@@ -402,7 +399,6 @@ class _LumenDockState extends ConsumerState<LumenDock>
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Semantics(
-            // Gesture alternatives: the full player's ✕ stops and closes.
             hint: playing ? 'Swipe sideways or down to stop playback' : null,
             child: GestureDetector(
               onVerticalDragUpdate: playing ? _dragUpdate : null,
@@ -509,6 +505,7 @@ class _PlayingDockContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(audioStateProvider);
+    final steady = ref.watch(steadyNarratingProvider);
     final sleep = ref.watch(sleepTimerProvider.select((t) => t.isActive));
     final novel = s.novel;
     return Row(
@@ -548,19 +545,19 @@ class _PlayingDockContent extends ConsumerWidget {
         ),
         Semantics(
           button: true,
-          label: s.isPlaying ? 'Pause' : 'Play',
+          label: steady ? 'Pause' : 'Play',
           excludeSemantics: true,
           child: GestureDetector(
             onTap: () {
               if (ref.read(lumenSettingsProvider).haptics) LumenHaptics.land();
-              ref.read(playbackCoordinatorProvider).toggle();
+              lumenToggle(ref);
             },
             child: Stack(
               alignment: Alignment.center,
               children: [
                 const OrbVisual(size: 52),
                 Icon(
-                  s.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  steady ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   size: 20,
                   color: Colors.white.withValues(alpha: 0.85),
                 ),
@@ -581,7 +578,6 @@ class _MorphLayer extends StatelessWidget {
     required this.from,
     required this.lite,
     required this.onClose,
-    required this.onStop,
     required this.onDragUpdate,
     required this.onDragEnd,
   });
@@ -590,7 +586,6 @@ class _MorphLayer extends StatelessWidget {
   final Rect from;
   final bool lite;
   final VoidCallback onClose;
-  final VoidCallback onStop;
   final GestureDragUpdateCallback onDragUpdate;
   final GestureDragEndCallback onDragEnd;
 
@@ -604,7 +599,6 @@ class _MorphLayer extends StatelessWidget {
         color: const Color(0xFF060608),
         child: _FullPlayer(
           onClose: onClose,
-          onStop: onStop,
           onDragUpdate: onDragUpdate,
           onDragEnd: onDragEnd,
         ),
@@ -662,12 +656,10 @@ class _MorphLayer extends StatelessWidget {
 class _FullPlayer extends ConsumerWidget {
   const _FullPlayer({
     required this.onClose,
-    required this.onStop,
     required this.onDragUpdate,
     required this.onDragEnd,
   });
   final VoidCallback onClose;
-  final VoidCallback onStop;
   final GestureDragUpdateCallback onDragUpdate;
   final GestureDragEndCallback onDragEnd;
 
@@ -676,6 +668,7 @@ class _FullPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(audioStateProvider);
+    final steady = ref.watch(steadyNarratingProvider);
     final coord = ref.read(playbackCoordinatorProvider);
     final aura = ref.watch(currentAuraProvider);
     // The player sits on a solid background: blurring behind its chips
@@ -738,11 +731,7 @@ class _FullPlayer extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Stop and close',
-                          onPressed: onStop,
-                          icon: const Icon(Icons.close_rounded, size: 24),
-                        ),
+                        const SizedBox(width: 48),
                       ],
                     ),
                   ],
@@ -792,14 +781,14 @@ class _FullPlayer extends ConsumerWidget {
                 ),
                 const SizedBox(width: 20),
                 IconButton.filled(
-                  tooltip: s.isPlaying ? 'Pause' : 'Play',
+                  tooltip: steady ? 'Pause' : 'Play',
                   iconSize: 34,
                   style: IconButton.styleFrom(
                     backgroundColor: aura.dominant.withValues(alpha: 0.9),
                     foregroundColor: Colors.black,
                   ),
-                  onPressed: coord.toggle,
-                  icon: Icon(s.isPlaying
+                  onPressed: () => lumenToggle(ref),
+                  icon: Icon(steady
                       ? Icons.pause_rounded
                       : Icons.play_arrow_rounded),
                 ),

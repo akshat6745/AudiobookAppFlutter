@@ -19,6 +19,7 @@ import 'glass.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
+import 'playback_pulse.dart';
 import 'press_tilt.dart';
 import 'voice_orb.dart';
 
@@ -160,7 +161,7 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
     if (ref.read(lumenSettingsProvider).haptics) LumenHaptics.land();
     final coord = ref.read(playbackCoordinatorProvider);
     if (isLoaded) {
-      coord.toggle();
+      lumenToggle(ref);
       return;
     }
     final messenger = ScaffoldMessenger.of(context);
@@ -183,7 +184,7 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
         s.novel?.slug == novel.slug &&
         s.chapter?.chapterNumber == widget.position.chapter &&
         s.currentIndex != null));
-    final isPlaying = ref.watch(audioStateProvider.select((s) => s.isPlaying));
+    final isPlaying = ref.watch(steadyNarratingProvider);
     // Light the app with this book while it's the hero (unless another
     // book is playing, which then owns the light).
     final aura = ref.watch(auraForSlugProvider(novel.slug)).valueOrNull ??
