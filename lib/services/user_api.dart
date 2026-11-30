@@ -49,6 +49,19 @@ class UserApi {
     return (data['email'] as String?) ?? '';
   }
 
+  /// Whether the signed-in account already has Google linked. Null if the
+  /// backend can't say (older backend without `/user/me`, or offline).
+  Future<bool?> fetchGoogleLinked() async {
+    try {
+      final res = await apiClient.get('/user/me');
+      final data = res.data;
+      if (data is Map<String, dynamic> && data['googleLinked'] is bool) {
+        return data['googleLinked'] as bool;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Permanently deletes the signed-in caller's account and reading progress.
   Future<bool> deleteAccount() async {
     final res = await apiClient.delete('/user/account');
@@ -88,7 +101,7 @@ class UserApi {
       data: {
         'novelName': novelSlug,
         'lastChapterRead': lastChapterRead,
-        if (paragraphIndex != null) 'paragraphIndex': paragraphIndex,
+        'paragraphIndex': ?paragraphIndex,
       },
     );
     final data = res.data;

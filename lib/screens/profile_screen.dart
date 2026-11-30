@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_providers.dart';
+import '../services/user_api.dart';
 import '../theme/app_theme.dart';
 import '../widgets/tts_mode_selector.dart';
 import '../widgets/tts_model_download_tile.dart';
@@ -161,7 +162,16 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
   }
 }
 
-/// Lets a password account add Google as a second way in.
+/// Whether the signed-in account already has Google linked (asked of the
+/// server, so linking on the website shows here too). Null = unknown.
+final googleLinkedProvider = FutureProvider.autoDispose<bool?>((ref) {
+  final user = ref.watch(authProvider.select((s) => s.user));
+  if (user == null) return Future.value(null);
+  return userApi.fetchGoogleLinked();
+});
+
+/// Lets a password account add Google as a second way in. Hidden once the
+/// account is linked.
 class _LinkGoogleButton extends ConsumerStatefulWidget {
   const _LinkGoogleButton();
 
@@ -178,6 +188,7 @@ class _LinkGoogleButtonState extends ConsumerState<_LinkGoogleButton> {
     if (!mounted) return;
     setState(() => _linking = false);
     if (result == null) return; // dismissed the Google sheet
+    if (result.linked) ref.invalidate(googleLinkedProvider);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(result.message)),
     );
@@ -185,6 +196,22 @@ class _LinkGoogleButtonState extends ConsumerState<_LinkGoogleButton> {
 
   @override
   Widget build(BuildContext context) {
+    final linked = ref.watch(googleLinkedProvider);
+    if (linked.valueOrNull == true) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSpace.sm),
+        child: Row(
+          children: [
+            Icon(Icons.check_circle, size: 18, color: AppColors.success),
+            SizedBox(width: AppSpace.sm),
+            Text('Google account linked',
+                style: TextStyle(color: AppColors.textMuted)),
+          ],
+        ),
+      );
+    }
+    // Don't flash a button that may disappear a moment later.
+    if (linked.isLoading && !linked.hasValue) return const SizedBox.shrink();
     return OutlinedButton.icon(
       onPressed: _linking ? null : _link,
       icon: _linking
