@@ -23,6 +23,8 @@ import 'services/tts/kokoro_voices.dart';
 import 'services/tts/remote_tts_engine.dart';
 import 'services/tts/tts_engine.dart';
 import 'theme/app_theme.dart';
+import 'lumen/lumen_root.dart';
+import 'lumen/lumen_settings.dart';
 
 /// Attaches the access token to backend requests. Held here so the app widget
 /// can register its "token rejected" handler once the router exists.
@@ -270,11 +272,13 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
 
   @override
   Widget build(BuildContext context) {
+    final lumen = ref.watch(lumenEnabledProvider);
     return MaterialApp.router(
       title: 'Audiobook Reader',
-      theme: buildTheme(),
+      theme: lumen ? buildLumenTheme() : buildTheme(),
       routerConfig: _router,
       debugShowCheckedModeBanner: false,
+      builder: (context, child) => LumenRoot(child: child!),
     );
   }
 }

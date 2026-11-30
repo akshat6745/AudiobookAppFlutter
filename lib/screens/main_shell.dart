@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/lumen_dock.dart';
+import '../lumen/lumen_settings.dart';
 import '../widgets/global_mini_player.dart';
 
-class MainShell extends StatelessWidget {
+class MainShell extends ConsumerWidget {
   const MainShell({super.key, required this.child});
   final Widget child;
 
@@ -14,7 +17,21 @@ class MainShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(lumenEnabledProvider)) {
+      // Lumen: the dock replaces both the tab bar and the mini player.
+      return Scaffold(
+        body: Stack(
+          children: [
+            child,
+            const Align(
+              alignment: Alignment.bottomCenter,
+              child: LumenDock(tabs: true),
+            ),
+          ],
+        ),
+      );
+    }
     final location = GoRouterState.of(context).uri.path;
     final index = _indexFromRoute(location);
     return Scaffold(

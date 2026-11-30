@@ -2,6 +2,8 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../lumen/lumen_dock.dart';
+import '../lumen/lumen_settings.dart';
 import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/sleep_timer_provider.dart';
@@ -23,6 +25,7 @@ class GlobalMiniPlayer extends ConsumerWidget {
     // route on top leaves the ones underneath mounted-but-invisible in the
     // Navigator stack. Short-circuit before subscribing to anything when
     // this instance isn't the visible route.
+    if (ref.watch(lumenEnabledProvider)) return const LumenDock();
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return const SizedBox.shrink();
 

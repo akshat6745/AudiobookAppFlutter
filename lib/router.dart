@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'lumen/lumen_lab_screen.dart';
 import 'models/chapter.dart';
 import 'models/novel.dart';
 import 'providers/auth_providers.dart';
@@ -50,6 +51,10 @@ GoRouter appRouter(WidgetRef ref) {
             builder: (_, __) => const ProfileScreen(),
           ),
         ],
+      ),
+      GoRoute(
+        path: '/lumen-lab',
+        builder: (_, __) => const LumenLabScreen(),
       ),
       GoRoute(
         path: '/chapters',

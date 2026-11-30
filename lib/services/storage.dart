@@ -37,4 +37,6 @@ class StorageKeys {
   static const ttsMode = 'pref_tts_mode';
   static const readerSettings = 'pref_reader_settings';
   static const bookVoices = 'pref_book_voices';
+  static const lumenSettings = 'pref_lumen_settings';
+  static const auraPalettes = 'cache_aura_palettes';
 }

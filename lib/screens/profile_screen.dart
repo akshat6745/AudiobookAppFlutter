@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/constellation.dart';
+import '../lumen/lumen_settings.dart';
 import '../providers/auth_providers.dart';
 import '../services/user_api.dart';
 import '../theme/app_theme.dart';
@@ -14,27 +17,37 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user ?? '—';
-    final initial = user.isNotEmpty && user != '—' ? user[0].toUpperCase() : '?';
+    final initial = user.isNotEmpty && user != '—'
+        ? user[0].toUpperCase()
+        : '?';
+    final lumen = ref.watch(lumenEnabledProvider);
 
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter, AppSpace.xl, AppSpace.gutter, 120),
+          AppSpace.gutter,
+          AppSpace.xl,
+          AppSpace.gutter,
+          120,
+        ),
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: AppColors.primary.withValues(alpha: 0.16),
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
+              if (lumen)
+                ConstellationAvatar(initial: initial)
+              else
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.16),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(width: AppSpace.lg),
               Expanded(
                 child: Column(
@@ -58,6 +71,9 @@ class ProfileScreen extends ConsumerWidget {
           const TtsModeSelector(),
           const SizedBox(height: AppSpace.md),
           const TtsModelDownloadTile(),
+          const SizedBox(height: AppSpace.xxl),
+          const _SectionHeader('Appearance'),
+          const _AppearanceSection(),
           const SizedBox(height: AppSpace.xxl),
           const _SectionHeader('Account'),
           const _LinkGoogleButton(),
@@ -117,9 +133,7 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.error,
-            ),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete Account'),
           ),
@@ -136,9 +150,9 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
     if (error == null) {
       context.go('/login');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
@@ -189,9 +203,9 @@ class _LinkGoogleButtonState extends ConsumerState<_LinkGoogleButton> {
     setState(() => _linking = false);
     if (result == null) return; // dismissed the Google sheet
     if (result.linked) ref.invalidate(googleLinkedProvider);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(result.message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(result.message)));
   }
 
   @override
@@ -204,8 +218,10 @@ class _LinkGoogleButtonState extends ConsumerState<_LinkGoogleButton> {
           children: [
             Icon(Icons.check_circle, size: 18, color: AppColors.success),
             SizedBox(width: AppSpace.sm),
-            Text('Google account linked',
-                style: TextStyle(color: AppColors.textMuted)),
+            Text(
+              'Google account linked',
+              style: TextStyle(color: AppColors.textMuted),
+            ),
           ],
         ),
       );
@@ -222,6 +238,71 @@ class _LinkGoogleButtonState extends ConsumerState<_LinkGoogleButton> {
             )
           : const Icon(Icons.link),
       label: Text(_linking ? 'Linking...' : 'Link Google account'),
+    );
+  }
+}
+
+/// Lumen (beta) switch and quality tier. The Lab is a dev tool, so it only
+/// shows in debug builds.
+class _AppearanceSection extends ConsumerWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final st = ref.watch(lumenSettingsProvider);
+    final n = ref.read(lumenSettingsProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Lumen look (beta)'),
+          subtitle: const Text(
+            'Light from your book, a voice orb and a '
+            'floating dock',
+          ),
+          value: st.enabled,
+          onChanged: (v) => n.update(st.copyWith(enabled: v)),
+        ),
+        if (st.enabled) ...[
+          const SizedBox(height: AppSpace.sm),
+          SegmentedButton<LumenTierChoice>(
+            segments: const [
+              ButtonSegment(value: LumenTierChoice.auto, label: Text('Auto')),
+              ButtonSegment(value: LumenTierChoice.full, label: Text('Full')),
+              ButtonSegment(value: LumenTierChoice.lite, label: Text('Lite')),
+              ButtonSegment(value: LumenTierChoice.still, label: Text('Still')),
+            ],
+            selected: {st.tier},
+            onSelectionChanged: (s) => n.update(st.copyWith(tier: s.first)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Haptics'),
+            value: st.haptics,
+            onChanged: (v) => n.update(st.copyWith(haptics: v)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Interface sounds'),
+            value: st.sound,
+            onChanged: (v) => n.update(st.copyWith(sound: v)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Tilt parallax'),
+            value: st.tilt,
+            onChanged: (v) => n.update(st.copyWith(tilt: v)),
+          ),
+        ],
+        if (kDebugMode)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.science_outlined),
+            title: const Text('Lumen Lab'),
+            onTap: () => context.push('/lumen-lab'),
+          ),
+      ],
     );
   }
 }

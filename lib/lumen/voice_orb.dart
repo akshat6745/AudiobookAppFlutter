@@ -1,0 +1,459 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/audio_providers.dart';
+import '../providers/playback_coordinator.dart';
+import '../providers/sleep_timer_provider.dart';
+import 'aura_palette.dart';
+import 'lumen_fx.dart';
+import 'lumen_settings.dart';
+import 'lumen_tokens.dart';
+import 'playback_pulse.dart';
+
+/// The orb's look, driven by the [PlaybackPulse]. Paints a still frame when
+/// paused (no ticking).
+class OrbVisual extends ConsumerStatefulWidget {
+  const OrbVisual({super.key, required this.size, this.preview});
+
+  final double size;
+
+  /// Lab only: drive the orb from (playing, level) instead of playback.
+  final ValueNotifier<(bool, double)>? preview;
+
+  @override
+  ConsumerState<OrbVisual> createState() => _OrbVisualState();
+}
+
+class _OrbVisualState extends ConsumerState<OrbVisual> {
+  final _clock = Stopwatch()..start();
+  double _active = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    LumenShaders.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pulse = ref.watch(playbackPulseProvider);
+    final aura = ref.watch(currentAuraProvider);
+    final tier = lumenTierOf(context, ref);
+    final Listenable source = widget.preview ?? pulse;
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: widget.size,
+        child: CustomPaint(
+          painter: _OrbPainter(
+            repaint: source,
+            frame: () {
+              final p = widget.preview?.value;
+              final playing = p?.$1 ?? pulse.playing;
+              final level = p?.$2 ?? pulse.level;
+              _active += ((playing ? 1.0 : 0.0) - _active) * 0.15;
+              return (
+                time: tier == LumenTier.full ? _clock.elapsedMilliseconds / 1000 : 3.0,
+                level: tier == LumenTier.full ? level : level * 0.5,
+                active: _active,
+                loading: p == null && pulse.loading ? 1.0 : 0.0,
+              );
+            },
+            aura: aura,
+            noise: tier == LumenTier.full,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _OrbFrame = ({double time, double level, double active, double loading});
+
+class _OrbPainter extends CustomPainter {
+  _OrbPainter({
+    required Listenable repaint,
+    required this.frame,
+    required this.aura,
+    required this.noise,
+  }) : super(repaint: repaint);
+
+  final _OrbFrame Function() frame;
+  final AuraColors aura;
+  final bool noise;
+  ui.FragmentShader? _shared;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final f = frame();
+    final program = LumenShaders.orb;
+    if (program == null || !noise) {
+      _fallback(canvas, size, f);
+      return;
+    }
+    final s = _shared ??= program.fragmentShader();
+    var i = 0;
+    void v(double x) => s.setFloat(i++, x);
+    v(size.width);
+    v(size.height);
+    v(f.time);
+    v(f.level);
+    v(f.active);
+    v(f.loading);
+    for (final c in [aura.vibrant, aura.dominant]) {
+      v(c.r);
+      v(c.g);
+      v(c.b);
+    }
+    canvas.drawRect(Offset.zero & size, Paint()..shader = s);
+  }
+
+  /// No shader (or Lite): layered radial light; still breathes with level.
+  void _fallback(Canvas canvas, Size size, _OrbFrame f) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide * (0.36 + 0.03 * f.level * f.active);
+    final glow = 0.25 + 0.5 * f.level * f.active;
+    canvas.drawCircle(
+      c,
+      r * 1.45,
+      Paint()
+        ..shader = RadialGradient(colors: [
+          aura.dominant.withValues(alpha: glow * 0.5),
+          Colors.transparent,
+        ]).createShader(Rect.fromCircle(center: c, radius: r * 1.45)),
+    );
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.3, -0.35),
+          colors: [
+            Color.lerp(Colors.white, aura.vibrant, 0.4)!
+                .withValues(alpha: 0.55 + 0.4 * f.active),
+            aura.dominant.withValues(alpha: 0.6 + 0.3 * f.active),
+            aura.muted.withValues(alpha: 0.9),
+          ],
+          stops: const [0, 0.55, 1],
+        ).createShader(Rect.fromCircle(center: c, radius: r)),
+    );
+    canvas.drawCircle(
+      c,
+      r - 0.5,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withValues(alpha: 0.35),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OrbPainter old) =>
+      old.aura != aura || old.noise != noise;
+}
+
+/// The interactive player orb (§3.1).
+/// Tap: play/pause. Drag around the rim: scrub the chapter (haptic tick per
+/// paragraph). Pinch: speed 0.75–3× with a detent at 1×. Long-press: cycle
+/// the sleep timer. Swipe across the centre: previous / next paragraph.
+/// Every gesture has a semantics action (TalkBack) and a visible button in
+/// the full player.
+class VoiceOrb extends ConsumerStatefulWidget {
+  const VoiceOrb({super.key, required this.size});
+  final double size;
+
+  @override
+  ConsumerState<VoiceOrb> createState() => _VoiceOrbState();
+}
+
+enum _Drag { none, scrub, swipe, pinch }
+
+class _VoiceOrbState extends ConsumerState<VoiceOrb> {
+  _Drag _mode = _Drag.none;
+  int? _scrubIndex;
+  double? _pinchSpeed;
+  double _startSpeed = 1;
+  Offset _swipe = Offset.zero;
+  String? _flash;
+
+  bool get _haptics => ref.read(lumenSettingsProvider).haptics;
+
+  void _toast(String s) {
+    setState(() => _flash = s);
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted && _flash == s) setState(() => _flash = null);
+    });
+  }
+
+  int? _indexAt(Offset local) {
+    final content = ref.read(audioStateProvider).content;
+    if (content.length < 2) return null;
+    final c = Offset(widget.size / 2, widget.size / 2);
+    final v = local - c;
+    // 0 at 12 o'clock, clockwise.
+    var a = math.atan2(v.dx, -v.dy);
+    if (a < 0) a += 2 * math.pi;
+    final frac = a / (2 * math.pi);
+    return (frac * (content.length - 1)).round().clamp(0, content.length - 1);
+  }
+
+  void _onStart(ScaleStartDetails d) {
+    if (d.pointerCount >= 2) {
+      _mode = _Drag.pinch;
+      _startSpeed = ref.read(audioStateProvider).playbackSpeed;
+      _pinchSpeed = _startSpeed;
+      return;
+    }
+    final r = (d.localFocalPoint - Offset(widget.size / 2, widget.size / 2))
+            .distance /
+        (widget.size / 2);
+    if (r > 0.62) {
+      _mode = _Drag.scrub;
+      _scrubIndex = _indexAt(d.localFocalPoint);
+      setState(() {});
+    } else {
+      _mode = _Drag.swipe;
+      _swipe = Offset.zero;
+    }
+  }
+
+  void _onUpdate(ScaleUpdateDetails d) {
+    if (d.pointerCount >= 2 && _mode != _Drag.pinch) {
+      _mode = _Drag.pinch;
+      _startSpeed = ref.read(audioStateProvider).playbackSpeed;
+    }
+    switch (_mode) {
+      case _Drag.pinch:
+        var s = (_startSpeed * d.scale).clamp(0.75, 3.0);
+        if ((s - 1).abs() < 0.06) s = 1.0; // detent
+        s = (s * 20).round() / 20;
+        if (s != _pinchSpeed) {
+          if (_haptics) (s == 1.0 ? LumenHaptics.detent : LumenHaptics.tick)();
+          setState(() => _pinchSpeed = s);
+        }
+      case _Drag.scrub:
+        final i = _indexAt(d.localFocalPoint);
+        if (i != _scrubIndex) {
+          if (_haptics) LumenHaptics.tick();
+          setState(() => _scrubIndex = i);
+        }
+      case _Drag.swipe:
+        _swipe += d.focalPointDelta;
+      case _Drag.none:
+        break;
+    }
+  }
+
+  void _onEnd(ScaleEndDetails d) {
+    final coord = ref.read(playbackCoordinatorProvider);
+    switch (_mode) {
+      case _Drag.pinch:
+        final s = _pinchSpeed;
+        if (s != null) coord.setSpeed(s);
+        _pinchSpeed = null;
+      case _Drag.scrub:
+        final i = _scrubIndex;
+        if (i != null && i != ref.read(audioStateProvider).currentIndex) {
+          if (_haptics) LumenHaptics.land();
+          coord.playParagraph(i);
+        }
+        _scrubIndex = null;
+      case _Drag.swipe:
+        final vx = d.velocity.pixelsPerSecond.dx;
+        if (_swipe.dx.abs() > 40 || vx.abs() > 600) {
+          final next = (_swipe.dx + vx * 0.05) < 0;
+          if (_haptics) LumenHaptics.tick();
+          next ? coord.playNext() : coord.playPrevious();
+          _toast(next ? 'Next paragraph' : 'Previous paragraph');
+        }
+      case _Drag.none:
+        break;
+    }
+    _mode = _Drag.none;
+    setState(() {});
+  }
+
+  void _cycleSleep() {
+    if (_haptics) LumenHaptics.detent();
+    _toast(cycleSleepTimer(ref));
+  }
+
+  void _setSpeed(double delta) {
+    final s = (ref.read(audioStateProvider).playbackSpeed + delta).clamp(0.75, 3.0);
+    ref.read(playbackCoordinatorProvider).setSpeed(s);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(audioStateProvider);
+    final sleep = ref.watch(sleepTimerProvider);
+    final coord = ref.read(playbackCoordinatorProvider);
+    final total = state.content.length;
+    final idx = _scrubIndex ?? state.currentIndex ?? 0;
+    final progress = total > 1 ? idx / (total - 1) : 0.0;
+    final aura = ref.watch(currentAuraProvider);
+    final label = _pinchSpeed != null
+        ? '${_pinchSpeed!.toStringAsFixed(2)}×'
+        : _scrubIndex != null
+            ? (_scrubIndex == 0 ? 'Title' : '¶ $_scrubIndex')
+            : _flash;
+
+    return Semantics(
+      label: 'Voice orb',
+      value: state.isPlaying ? 'Playing' : 'Paused',
+      button: true,
+      onTap: coord.toggle,
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Next paragraph'): coord.playNext,
+        const CustomSemanticsAction(label: 'Previous paragraph'):
+            coord.playPrevious,
+        const CustomSemanticsAction(label: 'Faster'): () => _setSpeed(0.25),
+        const CustomSemanticsAction(label: 'Slower'): () => _setSpeed(-0.25),
+        const CustomSemanticsAction(label: 'Sleep timer'): _cycleSleep,
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (_haptics) LumenHaptics.land();
+          coord.toggle();
+        },
+        onLongPress: _cycleSleep,
+        onScaleStart: _onStart,
+        onScaleUpdate: _onUpdate,
+        onScaleEnd: _onEnd,
+        child: SizedBox.square(
+          dimension: widget.size,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Light trail: where you are in the chapter.
+              CustomPaint(
+                size: Size.square(widget.size),
+                painter: _TrailPainter(
+                  progress: progress,
+                  color: aura.dominant,
+                  scrubbing: _scrubIndex != null,
+                  sleep: sleep.isActive,
+                ),
+              ),
+              OrbVisual(size: widget.size * 0.84),
+              if (label != null)
+                IgnorePointer(
+                  child: Text(label,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w300,
+                        color: Colors.white,
+                        shadows: [Shadow(blurRadius: 12, color: Colors.black)],
+                      )),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrailPainter extends CustomPainter {
+  _TrailPainter({
+    required this.progress,
+    required this.color,
+    required this.scrubbing,
+    required this.sleep,
+  });
+  final double progress;
+  final Color color;
+  final bool scrubbing;
+  final bool sleep;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2 - 3;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = Colors.white.withValues(alpha: 0.08));
+    final sweep = 2 * math.pi * progress;
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      sweep,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = scrubbing ? 4 : 2
+        ..color = color.withValues(alpha: 0.9)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 3),
+    );
+    final head = c + Offset(math.sin(sweep), -math.cos(sweep)) * r;
+    canvas.drawCircle(head, scrubbing ? 6 : 3.5, Paint()..color = Colors.white);
+    if (sleep) {
+      canvas.drawCircle(
+          c,
+          r + 0.5 - 7,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = LumenColors.auraViolet.withValues(alpha: 0.9));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TrailPainter old) =>
+      old.progress != progress ||
+      old.color != color ||
+      old.scrubbing != scrubbing ||
+      old.sleep != sleep;
+}
+
+const _sleepCycle = <Duration?>[
+  Duration(minutes: 15),
+  Duration(minutes: 30),
+  Duration(minutes: 45),
+  Duration(minutes: 60),
+  null, // end of chapter
+];
+
+/// Off → 15 → 30 → 45 → 60 min → end of chapter → off. Returns a label.
+String cycleSleepTimer(WidgetRef ref) {
+  final timer = ref.read(sleepTimerProvider.notifier);
+  final st = ref.read(sleepTimerProvider);
+  var at = -1;
+  if (st.mode == SleepTimerMode.endOfChapter) {
+    at = _sleepCycle.length - 1;
+  } else if (st.mode == SleepTimerMode.duration) {
+    final left = st.remaining()?.inMinutes ?? 0;
+    at = _sleepCycle.indexWhere((d) => d != null && d.inMinutes >= left);
+  }
+  final next = at + 1;
+  if (next >= _sleepCycle.length) {
+    timer.cancel();
+    return 'Sleep timer off';
+  }
+  final d = _sleepCycle[next];
+  if (d == null) {
+    timer.setEndOfChapter();
+    return 'Sleep at end of chapter';
+  }
+  timer.setDuration(d);
+  return 'Sleep in ${d.inMinutes} min';
+}
+
+/// Short label for the sleep chip.
+String sleepLabel(SleepTimerState st) => switch (st.mode) {
+      SleepTimerMode.off => 'Sleep',
+      SleepTimerMode.endOfChapter => 'End of chapter',
+      SleepTimerMode.duration => formatCountdown(st.remaining() ?? Duration.zero),
+    };

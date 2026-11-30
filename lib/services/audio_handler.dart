@@ -205,6 +205,13 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   }
 
   int? get currentIndex => _currentIndex;
+
+  /// Read-only playback facts for visuals (Lumen orb / word light). They
+  /// never drive playback decisions.
+  Duration get position => _player.position;
+  Duration? get duration => _player.duration;
+  String? get currentAudioUri => _currentAudioUri;
+  String? _currentAudioUri;
   double get playbackSpeed => _playbackSpeed;
   bool get wantsPlayback => _wantsPlayback;
 
@@ -292,6 +299,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
 
       if (!_isCurrent(gen, paragraphIndex)) return false;
       _loadedIndex = paragraphIndex;
+      _currentAudioUri = audioUri;
 
       this.mediaItem.add(mediaItem);
 

@@ -60,6 +60,7 @@ dependencies:
   audio_session: ^0.1.25
   google_sign_in: ^7.2.0
   share_plus: ^12.0.2
+  sensors_plus: ^7.1.1
 
 dev_dependencies:
   flutter_test:
@@ -69,3 +70,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Lumen (docs/DESIGN_2100.md): each has a non-shader fallback.
+  shaders:
+    - shaders/aura.frag
+    - shaders/orb.frag
