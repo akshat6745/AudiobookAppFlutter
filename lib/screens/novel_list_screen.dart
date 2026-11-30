@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/lumen_library.dart';
+import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../providers/audio_providers.dart';
@@ -33,6 +35,17 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   bool _isDeleting = false;
 
   bool get _selecting => _selected.isNotEmpty;
+
+  Future<void> _openNovel(Novel n) async {
+    if (_selecting) {
+      if (!_isDeleting) _toggleSelected(n);
+      return;
+    }
+    final deleted = await context.push<bool>('/chapters', extra: n);
+    if (deleted == true && mounted) {
+      ref.invalidate(libraryNovelsProvider);
+    }
+  }
 
   void _toggleSelected(Novel novel) {
     if (!novel.isOwner) {
@@ -330,6 +343,27 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                       ? _mostRecent(novels, progress)
                       : null;
 
+                  Future<void> refresh() async {
+                    await Future.wait([
+                      ref.refresh(libraryNovelsProvider.future),
+                      ref.read(progressProvider.notifier).refresh(force: true),
+                    ]);
+                  }
+
+                  if (ref.watch(lumenEnabledProvider)) {
+                    return LumenLibraryView(
+                      books: filtered,
+                      resume: resume,
+                      selecting: _selecting,
+                      selected: _selected,
+                      onOpen: _openNovel,
+                      onSelect: (n) => n.isOwner && !_isDeleting
+                          ? () => _toggleSelected(n)
+                          : null,
+                      onRefresh: refresh,
+                    );
+                  }
+
                   return RefreshIndicator(
                     onRefresh: () async {
                       // Pull-to-refresh on the novel list also forces a
@@ -362,19 +396,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                           onLongPress: n.isOwner && !_isDeleting
                               ? () => _toggleSelected(n)
                               : null,
-                          onTap: () async {
-                            if (_selecting) {
-                              if (!_isDeleting) _toggleSelected(n);
-                              return;
-                            }
-                            final deleted = await context.push<bool>(
-                              '/chapters',
-                              extra: n,
-                            );
-                            if (deleted == true && mounted) {
-                              ref.invalidate(libraryNovelsProvider);
-                            }
-                          },
+                          onTap: () => _openNovel(n),
                         );
                       },
                     ),

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../lumen/lumen_chapter_tile.dart';
+import '../../lumen/lumen_settings.dart';
 
 import '../../models/chapter.dart';
 import '../../models/downloaded_chapter.dart';
@@ -6,7 +10,7 @@ import '../../theme/app_theme.dart';
 
 /// Single row in the chapter list. Renders the chapter number/title,
 /// a "LAST READ" badge when applicable, plus download + play actions.
-class ChapterTile extends StatelessWidget {
+class ChapterTile extends ConsumerWidget {
   const ChapterTile({
     super.key,
     required this.chapter,
@@ -25,14 +29,25 @@ class ChapterTile extends StatelessWidget {
   final VoidCallback onDownload;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final downloaded = download?.status == DownloadStatusValue.completed;
     final downloading = download?.status == DownloadStatusValue.pending ||
         download?.status == DownloadStatusValue.processing;
+    if (ref.watch(lumenEnabledProvider)) {
+      return LumenChapterTile(
+        chapter: chapter,
+        isLastRead: isLastRead,
+        isRead: isRead,
+        downloaded: downloaded,
+        downloading: downloading,
+        onPlay: onPlay,
+        onDownload: onDownload,
+      );
+    }
 
     return Card(
       color: isLastRead
-          ? AppColors.primary.withOpacity(0.12)
+          ? AppColors.primary.withValues(alpha: 0.12)
           : AppColors.cardDark,
       child: ListTile(
         leading: isRead
@@ -65,7 +80,7 @@ class ChapterTile extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.18),
+                    color: AppColors.primary.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: const Text(

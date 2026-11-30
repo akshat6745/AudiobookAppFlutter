@@ -1,6 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../lumen/lumen_chapter_tile.dart';
+import '../lumen/lumen_settings.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/chapter.dart';
@@ -422,6 +425,8 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
       ),
       body: Stack(
         children: [
+          if (ref.watch(lumenEnabledProvider))
+            LumenBookFocus(slug: widget.novel.slug),
           Column(
             children: [
               Expanded(

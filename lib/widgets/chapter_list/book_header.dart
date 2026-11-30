@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../lumen/aura_palette.dart';
+import '../../lumen/lumen_settings.dart';
 
 import '../../models/novel.dart';
 import '../../providers/progress_providers.dart';
@@ -65,7 +69,25 @@ class _BookHeaderState extends State<BookHeader> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              BookCover(slug: novel.slug, title: novel.title, width: 96),
+              Consumer(builder: (context, ref, _) {
+                final cover =
+                    BookCover(slug: novel.slug, title: novel.title, width: 96);
+                if (!ref.watch(lumenEnabledProvider)) return cover;
+                // Lumen: the cover gives off its own light.
+                final aura =
+                    ref.watch(auraForSlugProvider(novel.slug)).valueOrNull ??
+                        AuraColors.fallback;
+                return DecoratedBox(
+                  decoration: BoxDecoration(boxShadow: [
+                    BoxShadow(
+                      color: aura.dominant.withValues(alpha: 0.4),
+                      blurRadius: 36,
+                      offset: const Offset(0, 14),
+                    ),
+                  ]),
+                  child: cover,
+                );
+              }),
               const SizedBox(width: AppSpace.lg),
               Expanded(
                 child: Column(

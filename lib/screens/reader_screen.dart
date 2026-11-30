@@ -5,6 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'dart:ui' as ui;
+
+import '../lumen/aura_palette.dart';
+import '../lumen/lumen_settings.dart';
+import '../lumen/lumen_tokens.dart';
+import '../lumen/word_light.dart';
 import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
@@ -47,6 +53,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   /// once content loads if that one only carried a "Chapter N" placeholder
   /// title (resume from server progress, downloads screen).
   late Chapter _chapter = widget.chapter;
+
   /// GlobalKeys are only needed for the paragraphs [Scrollable.ensureVisible]
   /// might target (auto-scroll / follow-mode), not for every paragraph the
   /// user has ever scrolled past — an unbounded map here grows for the life
@@ -58,6 +65,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   bool _initialized = false;
   bool _autoScrolling = false;
   bool _followMode = false;
+
+  /// Lumen focus field steps aside for a while after the reader scrolls by
+  /// hand, so reading ahead isn't dimmed.
+  DateTime? _userScrolledAt;
   List<Chapter> _localChapters = [];
 
   /// Chapter content for *this* screen only — independent of whatever the
@@ -86,8 +97,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     super.dispose();
   }
 
-  String get _titleLine => chapterTitleLine(
-      _chapter.chapterNumber, _chapter.chapterTitle);
+  String get _titleLine =>
+      chapterTitleLine(_chapter.chapterNumber, _chapter.chapterTitle);
 
   Future<void> _init() async {
     if (_initialized) return;
@@ -115,7 +126,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         widget.novel.slug,
         _chapter.chapterNumber,
       );
-      final loaded = offline ??
+      final loaded =
+          offline ??
           await chapterApi.getChapterContent(
             chapterNumber: _chapter.chapterNumber,
             novelSlug: widget.novel.slug,
@@ -131,7 +143,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           wordCount: _chapter.wordCount,
         );
       }
-      ref.read(savedAudioTargetProvider.notifier).set(
+      ref
+          .read(savedAudioTargetProvider.notifier)
+          .set(
             slug: widget.novel.slug,
             chapterNumber: _chapter.chapterNumber,
             lines: raw,
@@ -146,10 +160,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       // (`_playParagraph`) also calls this via `loadChapter`; both paths
       // converge on the same optimistic-update-then-persist notifier, so
       // this is a no-op duplicate rather than a conflicting write.
-      unawaited(ref.read(progressProvider.notifier).updateProgress(
-            widget.novel.slug,
-            _chapter.chapterNumber,
-          ));
+      unawaited(
+        ref
+            .read(progressProvider.notifier)
+            .updateProgress(widget.novel.slug, _chapter.chapterNumber),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -170,17 +185,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final ctx = _itemKeys[index]?.currentContext;
         if (ctx != null) {
           // ignore: use_build_context_synchronously
-          await Scrollable.ensureVisible(ctx,
-              duration: const Duration(milliseconds: 300), alignment: 0.5);
+          await Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 300),
+            alignment: 0.5,
+          );
           return;
         }
         if (!_scroll.hasClients) return;
         final position = _scroll.position;
         final viewport = position.viewportDimension;
         final avgH = _averageItemHeight();
-        final estOffset =
-            (avgH * index - viewport / 2 + avgH / 2)
-                .clamp(0.0, position.maxScrollExtent);
+        final estOffset = (avgH * index - viewport / 2 + avgH / 2).clamp(
+          0.0,
+          position.maxScrollExtent,
+        );
         _scroll.jumpTo(estOffset);
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
@@ -213,6 +232,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   bool _onUserScroll(ScrollStartNotification n) {
     // Real user drag → exit follow mode and interrupt any auto-scroll.
     if (n.dragDetails != null) {
+      _userScrolledAt = DateTime.now();
       if (_autoScrolling && _scroll.hasClients) _scroll.jumpTo(_scroll.offset);
       _autoScrolling = false;
       if (_followMode) setState(() => _followMode = false);
@@ -237,12 +257,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     // than novel/chapter/currentIndex do, and previously every one of those
     // changes rebuilt this whole screen (including the paragraph ListView)
     // even though none of them affect what's rendered here.
-    final novelSlug = ref.watch(audioStateProvider.select((s) => s.novel?.slug));
-    final chapterNumber =
-        ref.watch(audioStateProvider.select((s) => s.chapter?.chapterNumber));
-    final currentIndex =
-        ref.watch(audioStateProvider.select((s) => s.currentIndex));
-    final isThisChapter = novelSlug == widget.novel.slug &&
+    final novelSlug = ref.watch(
+      audioStateProvider.select((s) => s.novel?.slug),
+    );
+    final chapterNumber = ref.watch(
+      audioStateProvider.select((s) => s.chapter?.chapterNumber),
+    );
+    final currentIndex = ref.watch(
+      audioStateProvider.select((s) => s.currentIndex),
+    );
+    final isThisChapter =
+        novelSlug == widget.novel.slug &&
         chapterNumber == _chapter.chapterNumber;
 
     // Follow mode: auto-scroll to active paragraph whenever it changes,
@@ -265,17 +290,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     // Narrowed to just this chapter's own download record + active-transfer
     // flag — without this, any other chapter's download progressing (a
     // frequent update while a queue is running) rebuilt every open reader.
-    final downloadInfo = ref.watch(downloadsProvider.select((s) {
-      final record = _findDownload(s.items);
-      return (record, s.active.containsKey(record?.downloadId));
-    }));
+    final downloadInfo = ref.watch(
+      downloadsProvider.select((s) {
+        final record = _findDownload(s.items);
+        return (record, s.active.containsKey(record?.downloadId));
+      }),
+    );
     final downloadRecord = downloadInfo.$1;
     final downloaded = downloadRecord?.status == DownloadStatusValue.completed;
-    final downloading = downloadRecord?.status == DownloadStatusValue.pending ||
+    final downloading =
+        downloadRecord?.status == DownloadStatusValue.pending ||
         downloadRecord?.status == DownloadStatusValue.processing ||
         downloadInfo.$2;
 
+    final lumen = ref.watch(lumenEnabledProvider);
     return Scaffold(
+      // Lumen: the reading column is matte black; light stays at the edges.
+      backgroundColor: lumen ? LumenColors.base.withValues(alpha: 0.9) : null,
       appBar: AppBar(
         titleSpacing: 0,
         title: Column(
@@ -286,13 +317,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               widget.novel.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.textMuted),
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
             Text(
               'Chapter ${_chapter.chapterNumber}',
-              style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -358,6 +387,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       body: Stack(
         children: [
           _buildBody(currentIndex, isThisChapter),
+          if (lumen && hasPlaying && !_followMode)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 96 + MediaQuery.paddingOf(context).bottom,
+              child: Center(
+                child: ActionChip(
+                  avatar: const Icon(Icons.graphic_eq_rounded, size: 18),
+                  label: const Text('Back to voice ↓'),
+                  onPressed: () {
+                    setState(() {
+                      _followMode = true;
+                      _userScrolledAt = null;
+                    });
+                    _scrollToActive(currentIndex);
+                  },
+                ),
+              ),
+            ),
           const Align(
             alignment: Alignment.bottomCenter,
             child: GlobalMiniPlayer(),
@@ -378,8 +426,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline,
-                  color: AppColors.accent, size: 32),
+              const Icon(
+                Icons.error_outline,
+                color: AppColors.accent,
+                size: 32,
+              ),
               const SizedBox(height: 12),
               Text(
                 'Could not load chapter:\n$_contentError',
@@ -403,13 +454,30 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
     final settings = ref.watch(readerSettingsProvider);
     // Reader indexes of passages saved in this chapter (server-backed).
-    final savedIndexes = ref.watch(passagesProvider(widget.novel.slug).select(
+    final savedIndexes = ref.watch(
+      passagesProvider(widget.novel.slug).select(
         (a) => {
-              for (final p in a.valueOrNull ?? const [])
-                if (p.chapterNumber == _chapter.chapterNumber) p.readerIndex,
-            }));
+          for (final p in a.valueOrNull ?? const [])
+            if (p.chapterNumber == _chapter.chapterNumber) p.readerIndex,
+        },
+      ),
+    );
     final family = settings.serif ? AppText.serifFamily : null;
     final fallback = settings.serif ? AppText.serifFallback : null;
+    final lumen = ref.watch(lumenEnabledProvider);
+    final narrating =
+        lumen &&
+        isThisChapter &&
+        currentIndex != null &&
+        ref.watch(audioStateProvider.select((s) => s.isPlaying));
+    final scrolled = _userScrolledAt;
+    final focusOn =
+        narrating &&
+        (_followMode ||
+            scrolled == null ||
+            DateTime.now().difference(scrolled) > const Duration(seconds: 8));
+    final blurOn = focusOn && lumenTierOf(context, ref) == LumenTier.full;
+    final aura = lumen ? ref.watch(currentAuraProvider) : null;
     return NotificationListener<ScrollStartNotification>(
       onNotification: _onUserScroll,
       child: Center(
@@ -419,7 +487,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           child: ListView.builder(
             controller: _scroll,
             padding: const EdgeInsets.fromLTRB(
-                AppSpace.sm, AppSpace.lg, AppSpace.sm, 140),
+              AppSpace.sm,
+              AppSpace.lg,
+              AppSpace.sm,
+              140,
+            ),
             itemCount: _displayContent.length + 1,
             itemBuilder: (_, index) {
               if (index == _displayContent.length) return _buildEndOfChapter();
@@ -431,27 +503,71 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               final isActive = isThisChapter && currentIndex == index;
               final isTitle = index == 0;
               final isSaved = savedIndexes.contains(index);
+              final textStyle = TextStyle(
+                fontFamily: family,
+                fontFamilyFallback: fallback,
+                fontSize: isTitle ? settings.fontSize + 6 : settings.fontSize,
+                fontWeight: isTitle ? FontWeight.w600 : FontWeight.normal,
+                height: isTitle ? 1.3 : 1.65,
+                color: isActive || isTitle
+                    ? AppColors.textDark
+                    : AppColors.textDark.withValues(alpha: 0.88),
+              );
+              Widget text = isActive && narrating
+                  ? WordLightText(
+                      key: ValueKey('wl-${_chapter.chapterNumber}-$index'),
+                      text: _displayContent[index],
+                      style: textStyle,
+                    )
+                  : Text(_displayContent[index], style: textStyle);
+              if (focusOn && !isActive) {
+                // Focus field: everything but the voice recedes; a depth
+                // blur grows with distance (Full tier, nearby only).
+                final d = (index - currentIndex).abs();
+                if (blurOn && d <= 6) {
+                  final sigma = (0.5 * d).clamp(0.5, 2.0);
+                  text = ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(
+                      sigmaX: sigma,
+                      sigmaY: sigma,
+                    ),
+                    child: text,
+                  );
+                }
+                text = Opacity(opacity: 0.45, child: text);
+              }
               return Semantics(
                 key: key,
                 button: true,
-                hint: 'Double tap to listen from here. Long press for '
+                hint:
+                    'Double tap to listen from here. Long press for '
                     'save and share.',
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOut,
                   margin: EdgeInsets.only(bottom: isTitle ? AppSpace.lg : 2),
                   decoration: BoxDecoration(
+                    boxShadow: isActive && aura != null
+                        ? [
+                            BoxShadow(
+                              color: aura.dominant.withValues(alpha: 0.16),
+                              blurRadius: 28,
+                            ),
+                          ]
+                        : null,
                     color: isActive
-                        ? AppColors.primary.withValues(alpha: 0.10)
+                        ? (aura?.dominant ?? AppColors.primary).withValues(
+                            alpha: aura != null ? 0.08 : 0.10,
+                          )
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(AppSpace.sm),
                     border: Border(
                       left: BorderSide(
                         color: isActive
-                            ? AppColors.primary
+                            ? (aura?.dominant ?? AppColors.primary)
                             : isSaved
-                                ? AppColors.primary.withValues(alpha: 0.35)
-                                : Colors.transparent,
+                            ? AppColors.primary.withValues(alpha: 0.35)
+                            : Colors.transparent,
                         width: 3,
                       ),
                     ),
@@ -462,32 +578,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     onLongPress: isTitle
                         ? null
                         : () => showParagraphActions(
-                              context,
-                              novel: widget.novel,
-                              chapter: _chapter,
-                              readerIndex: index,
-                              text: _displayContent[index],
-                              onListen: () => _onParagraphTap(index),
-                            ),
+                            context,
+                            novel: widget.novel,
+                            chapter: _chapter,
+                            readerIndex: index,
+                            text: _displayContent[index],
+                            onListen: () => _onParagraphTap(index),
+                          ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.md, vertical: AppSpace.sm),
-                      child: Text(
-                        _displayContent[index],
-                        style: TextStyle(
-                          fontFamily: family,
-                          fontFamilyFallback: fallback,
-                          fontSize: isTitle
-                              ? settings.fontSize + 6
-                              : settings.fontSize,
-                          fontWeight:
-                              isTitle ? FontWeight.w600 : FontWeight.normal,
-                          height: isTitle ? 1.3 : 1.65,
-                          color: isActive || isTitle
-                              ? AppColors.textDark
-                              : AppColors.textDark.withValues(alpha: 0.88),
-                        ),
+                        horizontal: AppSpace.md,
+                        vertical: AppSpace.sm,
                       ),
+                      child: text,
                     ),
                   ),
                 ),
@@ -506,7 +609,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!chaptersKnown) return const SizedBox(height: AppSpace.xl);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          AppSpace.md, AppSpace.xxl, AppSpace.md, AppSpace.lg),
+        AppSpace.md,
+        AppSpace.xxl,
+        AppSpace.md,
+        AppSpace.lg,
+      ),
       child: Material(
         color: AppColors.cardDark,
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -516,13 +623,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 padding: const EdgeInsets.all(AppSpace.xl),
                 child: Column(
                   children: [
-                    const Icon(Icons.auto_stories_rounded,
-                        color: AppColors.primary, size: 32),
+                    const Icon(
+                      Icons.auto_stories_rounded,
+                      color: AppColors.primary,
+                      size: 32,
+                    ),
                     const SizedBox(height: AppSpace.md),
-                    Text('You\'ve reached the end of ${widget.novel.title}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600)),
+                    Text(
+                      'You\'ve reached the end of ${widget.novel.title}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               )
@@ -545,24 +659,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           children: [
                             const Text('UP NEXT', style: AppText.overline),
                             const SizedBox(height: AppSpace.xs),
-                            Text('Chapter ${next.chapterNumber}',
-                                style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600)),
+                            Text(
+                              'Chapter ${next.chapterNumber}',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                             if (next.chapterTitle.isNotEmpty &&
                                 next.chapterTitle !=
                                     'Chapter ${next.chapterNumber}')
-                              Text(next.chapterTitle,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.textMuted)),
+                              Text(
+                                next.chapterTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
                           ],
                         ),
                       ),
-                      const Icon(Icons.arrow_forward_rounded,
-                          color: AppColors.primary),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: AppColors.primary,
+                      ),
                     ],
                   ),
                 ),
@@ -579,7 +701,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final paragraphs = _displayContent.length > 1
         ? _displayContent.sublist(1)
         : <String>[];
-    await ref.read(playbackCoordinatorProvider).playChapterParagraph(
+    await ref
+        .read(playbackCoordinatorProvider)
+        .playChapterParagraph(
           novel: widget.novel,
           chapter: _chapter,
           paragraphIndex: index,
@@ -636,11 +760,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   Future<void> _startDownload() async {
     // Hindi chapters are generated with the Hindi voice for both roles.
     final hindi = isMostlyDevanagari(_chapter.chapterTitle);
-    final narrator =
-        hindi ? ref.read(hindiVoiceProvider) : ref.read(narratorVoiceProvider);
-    final dialogue =
-        hindi ? ref.read(hindiVoiceProvider) : ref.read(dialogueVoiceProvider);
-    await ref.read(downloadsProvider.notifier).startDownload(
+    final narrator = hindi
+        ? ref.read(hindiVoiceProvider)
+        : ref.read(narratorVoiceProvider);
+    final dialogue = hindi
+        ? ref.read(hindiVoiceProvider)
+        : ref.read(dialogueVoiceProvider);
+    await ref
+        .read(downloadsProvider.notifier)
+        .startDownload(
           DownloadRequest(
             novelName: widget.novel.slug,
             chapterNumber: _chapter.chapterNumber,
@@ -661,47 +789,52 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Reading',
-                  style:
-                      TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              const Text(
+                'Reading',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 16),
-              Consumer(builder: (_, ref, __) {
-                final settings = ref.watch(readerSettingsProvider);
-                final notifier = ref.read(readerSettingsProvider.notifier);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        const Text('Text size'),
-                        Expanded(
-                          child: Slider(
-                            min: ReaderSettings.minFont,
-                            max: ReaderSettings.maxFont,
-                            divisions: (ReaderSettings.maxFont -
-                                    ReaderSettings.minFont)
-                                .toInt(),
-                            value: settings.fontSize,
-                            label: '${settings.fontSize.toInt()}',
-                            onChanged: (v) => notifier
-                                .update(settings.copyWith(fontSize: v)),
+              Consumer(
+                builder: (_, ref, __) {
+                  final settings = ref.watch(readerSettingsProvider);
+                  final notifier = ref.read(readerSettingsProvider.notifier);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Text('Text size'),
+                          Expanded(
+                            child: Slider(
+                              min: ReaderSettings.minFont,
+                              max: ReaderSettings.maxFont,
+                              divisions:
+                                  (ReaderSettings.maxFont -
+                                          ReaderSettings.minFont)
+                                      .toInt(),
+                              value: settings.fontSize,
+                              label: '${settings.fontSize.toInt()}',
+                              onChanged: (v) => notifier.update(
+                                settings.copyWith(fontSize: v),
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: true, label: Text('Serif')),
-                        ButtonSegment(value: false, label: Text('Sans')),
-                      ],
-                      selected: {settings.serif},
-                      onSelectionChanged: (v) =>
-                          notifier.update(settings.copyWith(serif: v.first)),
-                    ),
-                    const SizedBox(height: AppSpace.md),
-                  ],
-                );
-              }),
+                        ],
+                      ),
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: true, label: Text('Serif')),
+                          ButtonSegment(value: false, label: Text('Sans')),
+                        ],
+                        selected: {settings.serif},
+                        onSelectionChanged: (v) =>
+                            notifier.update(settings.copyWith(serif: v.first)),
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                    ],
+                  );
+                },
+              ),
               const Divider(),
               const Text('Playback speed'),
               StreamBuilder<PlaybackState>(
@@ -711,14 +844,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   return Wrap(
                     spacing: 8,
                     children: [
-                      for (final s in const [
-                        0.75,
-                        1.0,
-                        1.25,
-                        1.5,
-                        1.75,
-                        2.0
-                      ])
+                      for (final s in const [0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
                         ChoiceChip(
                           label: Text('${s}x'),
                           selected: (current - s).abs() < 0.01,
@@ -760,18 +886,20 @@ class _ChapterNavButton extends StatelessWidget {
   @override
   Widget build(BuildContext ctx) {
     return IconButton(
-      tooltip: chapter != null ? '$tooltip: Ch ${chapter!.chapterNumber}' : tooltip,
+      tooltip: chapter != null
+          ? '$tooltip: Ch ${chapter!.chapterNumber}'
+          : tooltip,
       icon: Icon(icon, color: chapter != null ? null : Colors.white24),
       onPressed: chapter == null
           ? null
           : () => context.pushReplacement(
-                '/reader',
-                extra: ReaderArgs(
-                  novel: novel,
-                  chapter: chapter!,
-                  chapters: allChapters,
-                ),
+              '/reader',
+              extra: ReaderArgs(
+                novel: novel,
+                chapter: chapter!,
+                chapters: allChapters,
               ),
+            ),
     );
   }
 }
