@@ -486,10 +486,11 @@ String sleepLabel(SleepTimerState st) => switch (st.mode) {
       SleepTimerMode.duration => formatCountdown(st.remaining() ?? Duration.zero),
     };
 
-/// Particle Voice Orb: a slowly turning sphere of light points. The voice
-/// pushes the particles outward (each with its own phase, so the surface
-/// ripples instead of just scaling), and a soft core glows with loudness.
-/// Three batched point draws per frame; repaints only while the pulse
+/// Particle Voice Orb: a living cloud of light. Points fill the sphere's
+/// volume (denser near the surface) with mixed sizes, drift on a slow flow
+/// field so the edge never reads as a grid, and the voice pushes them
+/// outward with a ripple. Sparks lift off the surface, curl and fade.
+/// About a dozen batched point/line draws per frame; repaints only while the pulse
 /// ticks (narration playing), otherwise it holds still and costs nothing.
 class _ParticleOrbPainter extends CustomPainter {
   _ParticleOrbPainter({
@@ -503,22 +504,27 @@ class _ParticleOrbPainter extends CustomPainter {
   final AuraColors aura;
   final int count;
 
-  static final _spheres = <int, Float32List>{};
+  // Per particle: dir x, y, z, phase, radius factor, size class (0 or 1).
+  static const _stride = 6;
+  static final _clouds = <int, Float32List>{};
   static final _bufs = <int, List<Float32List>>{};
+  static const _sparks = 26;
 
-  /// Even points on a unit sphere (Fibonacci lattice) + a random phase.
-  static Float32List _sphere(int n) => _spheres.putIfAbsent(n, () {
-        final out = Float32List(n * 4);
+  static Float32List _cloud(int n) => _clouds.putIfAbsent(n, () {
+        final out = Float32List(n * _stride);
         final rnd = math.Random(11);
-        const golden = 2.399963229728653;
         for (var i = 0; i < n; i++) {
-          final y = 1 - (i + 0.5) / n * 2;
-          final r = math.sqrt(1 - y * y);
-          final a = i * golden;
-          out[i * 4] = math.cos(a) * r;
-          out[i * 4 + 1] = y;
-          out[i * 4 + 2] = math.sin(a) * r;
-          out[i * 4 + 3] = rnd.nextDouble();
+          // Uniform random direction (no lattice).
+          final u = rnd.nextDouble() * 2 - 1;
+          final a = rnd.nextDouble() * 2 * math.pi;
+          final r = math.sqrt(1 - u * u);
+          out[i * _stride] = math.cos(a) * r;
+          out[i * _stride + 1] = u;
+          out[i * _stride + 2] = math.sin(a) * r;
+          out[i * _stride + 3] = rnd.nextDouble();
+          // Mostly near the shell, some deep inside for volume.
+          out[i * _stride + 4] = 1 - 0.45 * math.pow(rnd.nextDouble(), 2.2);
+          out[i * _stride + 5] = rnd.nextDouble() < 0.18 ? 1 : 0;
         }
         return out;
       });
@@ -526,72 +532,126 @@ class _ParticleOrbPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final f = frame();
-    final pts = _sphere(count);
+    final pts = _cloud(count);
     final c = size.center(Offset.zero);
     final base = size.shortestSide * 0.36;
     final t = f.time;
     final level = f.level.clamp(0.0, 1.0);
     final active = f.active;
-    // Spin: slow when paused, faster while loading.
-    final spin = t * (0.12 + 0.18 * active + 0.9 * f.loading);
+    final spin = t * (0.1 + 0.14 * active + 0.9 * f.loading);
     final cy = math.cos(spin), sy = math.sin(spin);
     const tilt = 0.38;
     final ct = math.cos(tilt), st = math.sin(tilt);
+    final flow = 0.08 + 0.06 * active;
 
-    // Reused buffers: no allocation per frame.
-    final buf = _bufs.putIfAbsent(count, () => List.generate(3, (_) => Float32List(count * 2)));
-    final n = [0, 0, 0];
+    // Buffers: 0..2 small dots by depth, 3..5 large dots by depth.
+    final buf = _bufs.putIfAbsent(
+        count, () => List.generate(6, (_) => Float32List(count * 2)));
+    final n = List.filled(6, 0);
     for (var i = 0; i < count; i++) {
-      var x = pts[i * 4], y = pts[i * 4 + 1], z = pts[i * 4 + 2];
-      final ph = pts[i * 4 + 3];
-      // Rotate around Y, then tip toward the viewer around X.
+      final o = i * _stride;
+      var x = pts[o], y = pts[o + 1], z = pts[o + 2];
+      final ph = pts[o + 3];
+      // Slow flow field: neighbours drift together, like smoke.
+      x += flow * math.sin(y * 2.3 + t * 0.7 + ph * 2);
+      y += flow * math.sin(z * 2.1 + t * 0.55 + ph * 3);
+      z += flow * math.sin(x * 2.7 + t * 0.8);
       final x1 = x * cy + z * sy;
       final z1 = -x * sy + z * cy;
       final y2 = y * ct - z1 * st;
       final z2 = y * st + z1 * ct;
-      x = x1;
-      y = y2;
-      z = z2;
-      final ripple = math.sin(t * 4.2 + ph * 6.283 + y * 3);
-      final breathe = 0.03 * math.sin(t * 1.1 + ph * 9);
+      final ripple = math.sin(t * 4.2 + ph * 6.283 + y2 * 3);
       final r = base *
-          (0.86 + breathe + active * (0.06 + 0.26 * level * (0.65 + 0.35 * ripple)) +
+          pts[o + 4] *
+          (0.9 + 0.03 * math.sin(t * 1.1 + ph * 9) +
+              active * (0.04 + 0.24 * level * (0.6 + 0.4 * ripple)) +
               f.loading * 0.08 * ripple);
-      final px = c.dx + x * r, py = c.dy + y * r;
-      final b = z > 0.35 ? 2 : (z > -0.3 ? 1 : 0);
-      buf[b][n[b]++] = px;
-      buf[b][n[b]++] = py;
+      final depth = z2 > 0.3 ? 2 : (z2 > -0.35 ? 1 : 0);
+      final b = depth + 3 * pts[o + 5].toInt();
+      buf[b][n[b]++] = c.dx + x1 * r;
+      buf[b][n[b]++] = c.dy + y2 * r;
     }
 
     // Core glow: the voice's heat.
+    final glowR = base * (0.9 + 0.15 * level * active);
     canvas.drawCircle(
         c,
-        base * 0.95,
+        glowR,
         Paint()
           ..shader = RadialGradient(colors: [
-            aura.dominant.withValues(alpha: 0.10 + 0.35 * active * level),
+            aura.dominant.withValues(alpha: 0.12 + 0.35 * active * level),
             aura.dominant.withValues(alpha: 0.0),
-          ]).createShader(Rect.fromCircle(center: c, radius: base * 0.95)));
+          ]).createShader(Rect.fromCircle(center: c, radius: glowR)));
 
-    final dot = size.shortestSide / 110;
-    void layer(int b, Color col, double w) {
-      if (n[b] == 0) return;
+    final dot = size.shortestSide / 120;
+    final glow = 0.55 + 0.45 * active;
+    final cols = [
+      aura.vibrant.withValues(alpha: 0.3 * glow),
+      Color.lerp(aura.dominant, Colors.white, 0.25)!.withValues(alpha: 0.65 * glow),
+      Color.lerp(aura.dominant, Colors.white, 0.65)!.withValues(alpha: 0.95 * glow),
+    ];
+    final paint = Paint()
+      ..strokeCap = StrokeCap.round
+      ..blendMode = BlendMode.plus;
+    for (var b = 0; b < 6; b++) {
+      if (n[b] == 0) continue;
+      final depth = b % 3;
+      final big = b >= 3;
       canvas.drawRawPoints(
           ui.PointMode.points,
           Float32List.sublistView(buf[b], 0, n[b]),
-          Paint()
-            ..color = col
-            ..strokeWidth = w
-            ..strokeCap = StrokeCap.round
-            ..blendMode = BlendMode.plus);
+          paint
+            ..color = cols[depth]
+            ..strokeWidth = dot * (0.9 + 0.6 * depth) * (big ? 1.9 : 1.0));
     }
 
-    final glow = 0.55 + 0.45 * active;
-    layer(0, aura.vibrant.withValues(alpha: 0.35 * glow), dot * 1.1);
-    layer(1, Color.lerp(aura.dominant, Colors.white, 0.25)!
-        .withValues(alpha: 0.7 * glow), dot * 1.6);
-    layer(2, Color.lerp(aura.dominant, Colors.white, 0.65)!
-        .withValues(alpha: 0.95 * glow), dot * 2.2);
+    // Sparks (big orb only): lift off the surface, curl sideways and fade
+    // in and out over their life. Farther-flung when the voice is loud.
+    if (size.shortestSide < 80) return;
+    final lines = List.generate(3, (_) => Float32List(_sparks * 4));
+    final heads = List.generate(3, (_) => Float32List(_sparks * 2));
+    final ln = [0, 0, 0], hn = [0, 0, 0];
+    final reach = 0.22 + 0.34 * active * (0.4 + level);
+    for (var i = 0; i < _sparks; i++) {
+      final seed = (i * 0.6180339887) % 1.0;
+      final life = 2.2 + 1.6 * ((i * 0.37) % 1.0);
+      final age = (t / life + seed) % 1.0;
+      Offset pos(double a) {
+        final ang = seed * 2 * math.pi + spin * 0.6 + a * (0.9 + seed);
+        final rr = base * (0.95 + a * reach);
+        return c + Offset(math.cos(ang) * rr, math.sin(ang) * rr * 0.92);
+      }
+
+      final b = (math.sin(math.pi * age) * 3).floor().clamp(0, 2);
+      final head = pos(age);
+      final tail = pos(math.max(0.0, age - 0.06));
+      lines[b]
+        ..[ln[b]++] = tail.dx
+        ..[ln[b]++] = tail.dy
+        ..[ln[b]++] = head.dx
+        ..[ln[b]++] = head.dy;
+      heads[b]
+        ..[hn[b]++] = head.dx
+        ..[hn[b]++] = head.dy;
+    }
+    final fade = 0.25 + 0.75 * active;
+    const alphas = [0.2, 0.55, 1.0];
+    final trail = Color.lerp(aura.vibrant, Colors.white, 0.4)!;
+    for (var b = 0; b < 3; b++) {
+      if (hn[b] == 0) continue;
+      canvas.drawRawPoints(
+          ui.PointMode.lines,
+          Float32List.sublistView(lines[b], 0, ln[b]),
+          paint
+            ..color = trail.withValues(alpha: 0.4 * fade * alphas[b])
+            ..strokeWidth = dot * 0.9);
+      canvas.drawRawPoints(
+          ui.PointMode.points,
+          Float32List.sublistView(heads[b], 0, hn[b]),
+          paint
+            ..color = Colors.white.withValues(alpha: 0.85 * fade * alphas[b])
+            ..strokeWidth = dot * 1.8);
+    }
   }
 
   @override
