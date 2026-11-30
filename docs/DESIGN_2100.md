@@ -222,18 +222,56 @@ mini player.
 ---
 
 ## 7. AI-native features (what makes it feel 2100, not just look it)
-Optional, each one a separate decision because they need an LLM API and cost money per use:
-1. **"Previously…" recap:** when you resume after more than 2 days, a
-   30-second narrated recap of what happened, spoiler-safe (only text you've
-   already heard).
-2. **Ask the book:** hold the orb and ask "who is Darcy again?". Answers come
-   only from chapters you've finished.
-3. **Character voices:** dialogue attributed to characters gets a consistent
-   voice per character (extends today's narrator/dialogue split).
-4. **Ambient soundscape:** a quiet scene-aware bed (rain, crowd, sea) mixed
-   under narration, off by default.
 
----
+### The core trick: analyse each chapter once, share it with everyone
+Almost all the AI work is about the *book*, not the *listener*. So one
+background pass per chapter produces a small JSON record, stored in D1 and
+reused by every user:
+
+```
+chapter_insights(novel_id, chapter_number, summary, characters[],
+                 speakers[] /* who says each dialogue line */, mood_tags[],
+                 model, prompt_version, created_at)
+```
+
+- **Lazy, just ahead of readers:** a chapter is analysed only when someone
+  reaches the chapter before it. Most chapters of most books are never
+  analysed, which matters for 2,000-chapter web novels.
+- **Free retrieval:** paragraphs go into a SQLite full-text index (FTS5) in
+  D1. Not a vector database: Cloudflare Vectorize's free tier holds only
+  about one book.
+- **Spoiler-safe by construction:** every per-user query is filtered to
+  `chapter_number <= the user's lastChapterRead`.
+
+### How each feature uses it
+| Feature | Per-user AI calls | How |
+|---|---|---|
+| **"Previously…" recap** | **None** | Stitch the stored summaries of the last 1–2 chapters heard; narrate with the existing TTS and cache the audio. |
+| **Character voices** | **None** | `speakers[]` maps each dialogue line to a character, and each character gets a stable voice (hash of name → voice pool). Needs the TTS endpoint to take per-line voices. |
+| **Ambient soundscape** | **None** | `mood_tags` → a small library of CC0 loops (Freesound CC0) in R2, mixed quietly under narration. |
+| **Ask the book** | 1 small call per question | 1) The character glossary answers "who is X?" with no AI call at all. 2) Otherwise FTS5 top passages (≤ heard chapter) + summaries → one short LLM answer. Answers are cached by (book, chapter bucket, normalised question), with a per-user daily quota. |
+
+### Providers and when we start paying
+Code talks to one `InsightsProvider` interface, so switching provider is a
+config change. Each output row stores `model` + `prompt_version` for
+re-generation.
+
+| Stage | Provider | Cost | Limits |
+|---|---|---|---|
+| **Now (free)** | Cloudflare Workers AI (same account as D1/R2) | $0: 10,000 Neurons/day free | About 1–2 books analysed per day with a small model; quality is good for summaries, weaker for speaker attribution. The queue drains nightly and waits for the next day's quota. |
+| **When it can't keep up** | Claude Haiku 5.5 via the **Batch API** (50% off) | ≈ $0.0006 per chapter (≈7k tokens in, 800 out at $0.05/$0.25 per M) → **≈ $0.03 per 60-chapter book, once** | Switch when the analysis backlog is over 1 day, or speaker attribution quality matters (character voices). |
+| **Ask the book at scale** | Claude Haiku 5.5 (real-time) | ≈ $0.0004 per question (3k in, 200 out) → 10,000 questions ≈ $4 | Glossary and cache absorb repeat questions; the quota caps abuse. |
+
+**When to spend:** set a monthly budget in config (start at $0). Turn on paid
+analysis when the free queue falls behind. Paid Ask is the only cost that
+grows with users, so it can sit behind a quota or a premium tier. Cost grows
+with **books read**, not users, so 10× more listeners on the same books costs
+almost nothing extra.
+
+Free-tier caveats: Gemini's free API tier is a quality alternative, but
+free-tier prompts may be used to train Google's models. That's fine for
+public-domain books and not acceptable for users' private EPUB uploads, so it
+stays out of the default path.
 
 ## 8. Roadmap
 
@@ -243,7 +281,7 @@ Optional, each one a separate decision because they need an LLM API and cost mon
 | **1 · Signature** (≈2 weeks) | Aura field, liquid-glass dock, Voice Orb with gestures and loudness envelope, dock → player morph | You can play, pause, scrub, change speed and open the player only through the orb and dock |
 | **2 · Screens** (≈2 weeks) | Library orbit + 3D hero, book page light timeline, reader focus field with word light, haptics | All current features still work; frame budget met on every screen |
 | **3 · Polish** (≈1 week) | Tilt, login sequence, downloads liquid fill, profile constellation, sound (off by default) | Accessibility pass: TalkBack, 200% text, reduce motion |
-| **4 · AI** (optional) | Recap, then Ask the book | Separate approval: per-use cost and a privacy review |
+| **4 · AI** | Insights pass + recap (free tier) → Ask the book (glossary + FTS) → character voices → soundscape | Runs at $0 on the free tier; paid switch only after the backlog/budget trigger in §7 |
 
 Phases 1 and 2 swap in behind a feature flag, so Lamplight stays the default
 until Lumen meets the budget. Then Lumen becomes the default and Lamplight
