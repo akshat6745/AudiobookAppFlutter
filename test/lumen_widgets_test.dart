@@ -11,6 +11,7 @@ import 'package:audiobook_app/lumen/liquid_fill.dart';
 import 'package:audiobook_app/lumen/login_intro.dart';
 import 'package:audiobook_app/lumen/lumen_chapter_tile.dart';
 import 'package:audiobook_app/lumen/lumen_settings.dart';
+import 'package:audiobook_app/lumen/lumen_tokens.dart';
 import 'package:audiobook_app/models/chapter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,20 @@ Widget _app(Widget child, {LumenTierChoice tier = LumenTierChoice.full}) {
 
 void main() {
   _effectTests();
+
+  testWidgets('a spring back to 0 ends dismissed (player layer closes)', (t) async {
+    final c = AnimationController(vsync: const TestVSync(), value: 1);
+    final seen = <AnimationStatus>[];
+    c.addStatusListener(seen.add);
+    LumenMotion.run(c, 0, LumenSpring.morph);
+    for (var i = 0; i < 60; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+      c.value; // keep reading
+    }
+    expect(c.value, closeTo(0, 0.001));
+    expect(c.status, AnimationStatus.dismissed);
+    c.dispose();
+  });
   for (final tier in LumenTierChoice.values) {
     testWidgets('Lumen surfaces build on ${tier.name}', (t) async {
       final semantics = t.ensureSemantics();

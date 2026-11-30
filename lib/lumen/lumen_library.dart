@@ -434,7 +434,9 @@ class _OrbitState extends ConsumerState<_Orbit>
       height: 210,
       child: LayoutBuilder(builder: (context, box) {
         final radius = box.maxWidth * 0.34;
-        final step = 2 * math.pi / math.max(n, 7);
+        // Fixed spacing: with many books only the front five stand on the
+        // drum (the rest wait behind), so it never turns into a wall.
+        const step = 2 * math.pi / 9;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (_) => _pos.stop(),
@@ -448,9 +450,9 @@ class _OrbitState extends ConsumerState<_Orbit>
               for (var i = 0; i < n; i++) {
                 var d = (i - _pos.value) % n;
                 if (d > n / 2) d -= n;
+                if (d.abs() > 2.4) continue;
                 final theta = d * step;
                 final z = math.cos(theta);
-                if (z < -0.15) continue; // the far side of the drum
                 final x = math.sin(theta) * radius;
                 final depth = (z + 1) / 2; // 0 back .. 1 front
                 final cover = GestureDetector(

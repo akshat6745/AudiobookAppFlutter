@@ -143,7 +143,9 @@ class _LumenDockState extends ConsumerState<LumenDock>
   }
 
   void _onStatus(AnimationStatus s) {
-    if (s == AnimationStatus.dismissed && _portal.isShowing) {
+    final closed = s == AnimationStatus.dismissed ||
+        (s == AnimationStatus.completed && _morph.value <= 0.001);
+    if (closed && _portal.isShowing) {
       _portal.hide();
       setState(() {});
     }
@@ -501,12 +503,17 @@ class _MorphLayer extends StatelessWidget {
                     ),
                   ),
                 Positioned.fill(
-                  child: Opacity(
+                  // An almost-closed (near invisible) player must not
+                  // swallow taps meant for the page underneath.
+                  child: IgnorePointer(
+                    ignoring: t < 0.3,
+                    child: Opacity(
                     opacity: (t / 0.12).clamp(0.0, 1.0),
                     // Filter only while morphing: the open player draws
                     // directly, with no offscreen pass per frame.
                     child: ImageFiltered(
                         enabled: t < 0.999, imageFilter: genie, child: player),
+                  ),
                   ),
                 ),
               ],

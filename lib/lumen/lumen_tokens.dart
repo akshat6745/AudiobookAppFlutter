@@ -55,8 +55,12 @@ class LumenMotion {
       return c.animateTo(target,
           duration: reducedDuration, curve: Curves.easeOut);
     }
-    return c.animateWith(SpringSimulation(spring(s), c.value, target, velocity,
-        tolerance: const Tolerance(distance: 0.001, velocity: 0.01)));
+    final sim = SpringSimulation(spring(s), c.value, target, velocity,
+        tolerance: const Tolerance(distance: 0.001, velocity: 0.01));
+    // Going down must run "backward", or the controller ends as
+    // `completed` at 0 instead of `dismissed` and listeners waiting for
+    // dismissal (e.g. the dock closing its player layer) never fire.
+    return target < c.value ? c.animateBackWith(sim) : c.animateWith(sim);
   }
 }
 
