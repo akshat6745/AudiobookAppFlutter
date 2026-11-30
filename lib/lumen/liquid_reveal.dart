@@ -27,6 +27,7 @@ class LiquidRevealText extends ConsumerStatefulWidget {
 class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
+  final _frame = ValueNotifier(0);
   final _drops = List.filled(3, const Offset(-200, -200));
   Duration _last = Duration.zero;
   double _time = 0;
@@ -54,6 +55,7 @@ class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
   void dispose() {
     lumenPointer.removeListener(_wake);
     _ticker.dispose();
+    _frame.dispose();
     super.dispose();
   }
 
@@ -94,7 +96,7 @@ class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
       _drops[i] = Offset.lerp(_drops[i], lead, k.clamp(0.0, 1.0))!;
       lead = _drops[i];
     }
-    setState(() {});
+    _frame.value++;
   }
 
   @override
@@ -118,12 +120,11 @@ class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
         children: [
           Text(widget.text, style: outline),
           ClipPath(
-            clipper: _BlobClipper(List.of(_drops), h),
+            clipper: _BlobClipper(_drops, h, _frame),
             child: ShaderMask(
               blendMode: BlendMode.srcIn,
               shaderCallback: (r) => LinearGradient(
                 colors: [aura.vibrant, aura.dominant, Colors.white],
-                transform: GradientRotation(_time * 0.6),
               ).createShader(r),
               child: Text(widget.text, style: filled),
             ),
@@ -135,41 +136,25 @@ class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
 }
 
 class _BlobClipper extends CustomClipper<Path> {
-  _BlobClipper(this.drops, this.r);
+  _BlobClipper(this.drops, this.r, Listenable frame) : super(reclip: frame);
   final List<Offset> drops;
   final double r;
 
+  // Overlapping circles with one winding direction fill as a single gooey
+  // shape: no path boolean operations needed.
   @override
   Path getClip(Size size) {
-    var path = Path();
+    final path = Path();
     for (var i = 0; i < drops.length; i++) {
-      final rad = r * (1.0 - 0.22 * i);
-      path = Path.combine(PathOperation.union, path,
-          Path()..addOval(Rect.fromCircle(center: drops[i], radius: rad)));
+      path.addOval(Rect.fromCircle(center: drops[i], radius: r * (1.0 - 0.22 * i)));
       if (i > 0) {
-        // A neck between neighbouring drops makes them read as liquid.
-        final a = drops[i - 1], b = drops[i];
-        final d = b - a;
-        if (d.distance > 1) {
-          final n = Offset(-d.dy, d.dx) / d.distance;
-          final w = rad * 0.55;
-          path = Path.combine(
-              PathOperation.union,
-              path,
-              Path()
-                ..moveTo(a.dx + n.dx * w, a.dy + n.dy * w)
-                ..quadraticBezierTo((a.dx + b.dx) / 2, (a.dy + b.dy) / 2,
-                    b.dx + n.dx * w, b.dy + n.dy * w)
-                ..lineTo(b.dx - n.dx * w, b.dy - n.dy * w)
-                ..quadraticBezierTo((a.dx + b.dx) / 2, (a.dy + b.dy) / 2,
-                    a.dx - n.dx * w, a.dy - n.dy * w)
-                ..close());
-        }
+        final mid = Offset.lerp(drops[i - 1], drops[i], 0.5)!;
+        path.addOval(Rect.fromCircle(center: mid, radius: r * (0.8 - 0.2 * i)));
       }
     }
     return path;
   }
 
   @override
-  bool shouldReclip(_BlobClipper old) => true;
+  bool shouldReclip(_BlobClipper old) => false;
 }

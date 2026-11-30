@@ -107,7 +107,7 @@ class _StreakPainter extends CustomPainter {
             color.withValues(alpha: 0.35 * strength),
             Colors.transparent,
           ]).createShader(Rect.fromCircle(center: c, radius: maxR * 0.35)));
-    for (var i = 0; i < 110; i++) {
+    for (var i = 0; i < 56; i++) {
       final ang = rnd.nextDouble() * 2 * math.pi;
       final speed = 0.6 + rnd.nextDouble() * 0.9;
       final phase = rnd.nextDouble();
@@ -120,10 +120,7 @@ class _StreakPainter extends CustomPainter {
       final col = i.isEven ? Colors.white : (i % 3 == 0 ? accent : color);
       paint
         ..strokeWidth = 0.6 + 1.6 * d
-        ..shader = LinearGradient(colors: [
-          col.withValues(alpha: 0),
-          col.withValues(alpha: 0.85 * strength),
-        ]).createShader(Rect.fromPoints(p0, p1));
+        ..color = col.withValues(alpha: 0.7 * strength * d);
       canvas.drawLine(p0, p1, paint);
     }
   }

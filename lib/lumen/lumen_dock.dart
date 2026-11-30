@@ -20,6 +20,72 @@ import 'lumen_tokens.dart';
 import 'voice_orb.dart';
 import 'word_light.dart';
 
+/// Where the dock navigates from: it sits above the router, so it uses the
+/// router and the root navigator directly instead of `context`.
+class LumenNav {
+  static GoRouter? router;
+  static const tabPaths = ['/novels', '/downloads', '/profile'];
+  static String get path =>
+      router?.routerDelegate.currentConfiguration.uri.path ?? '';
+  static void go(String p) => router?.go(p);
+  static BuildContext? get navContext => rootNavigatorKey.currentContext;
+}
+
+/// One dock for the whole app, drawn above every route (in LumenRoot), so
+/// it never moves, flickers or remounts during page transitions. It has
+/// its own Overlay for the morph, tooltips and menus.
+class LumenDockHost extends StatefulWidget {
+  const LumenDockHost({super.key, required this.router});
+  final GoRouter router;
+
+  @override
+  State<LumenDockHost> createState() => _LumenDockHostState();
+}
+
+class _LumenDockHostState extends State<LumenDockHost> {
+  late final OverlayEntry _entry = OverlayEntry(
+    builder: (_) => ListenableBuilder(
+      listenable: widget.router.routerDelegate,
+      builder: (context, _) {
+        final path = LumenNav.path;
+        if (path.isEmpty || path == '/login' || path == '/register') {
+          return const SizedBox.shrink();
+        }
+        // Out of the way while typing.
+        if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+          return const SizedBox.shrink();
+        }
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: LumenDock(
+              tabs: LumenNav.tabPaths.any((t) => path.startsWith(t))),
+        );
+      },
+    ),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    LumenNav.router = widget.router;
+  }
+
+  @override
+  void dispose() {
+    _entry.remove();
+    _entry.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Overlay(initialEntries: [_entry]),
+    );
+  }
+}
+
 /// The Dock (§3.2): one floating liquid-glass capsule replacing the tab bar
 /// and mini player. Idle: three glyphs. Playing: it widens to cover, title
 /// and a live orb, and the tabs fold into "⋯". Drag it up and it morphs, as
@@ -49,10 +115,29 @@ class _LumenDockState extends ConsumerState<LumenDock>
   void initState() {
     super.initState();
     _morph = AnimationController(vsync: this)..addStatusListener(_onStatus);
+    final root = LumenNav.router?.backButtonDispatcher;
+    if (root != null) {
+      _back = root.createChildBackButtonDispatcher()..addCallback(_onBack);
+    }
+  }
+
+  // Back closes the player first. The dock sits above the Router, so it
+  // joins the router's back dispatcher directly (what BackButtonListener
+  // does inside a route).
+  ChildBackButtonDispatcher? _back;
+  Future<bool> _onBack() async {
+    if (!_portal.isShowing) return false;
+    close();
+    return true;
   }
 
   @override
   void dispose() {
+    final back = _back;
+    if (back != null) {
+      back.removeCallback(_onBack);
+      LumenNav.router?.backButtonDispatcher.forget(back);
+    }
     _morph.dispose();
     super.dispose();
   }
@@ -73,6 +158,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
   void _begin() {
     if (!_portal.isShowing) {
       _captureRect();
+      _back?.takePriority();
       _portal.show();
       setState(() {});
     }
@@ -105,11 +191,9 @@ class _LumenDockState extends ConsumerState<LumenDock>
   Widget build(BuildContext context) {
     // Pushed routes underneath the visible one keep their dock mounted;
     // don't let those subscribe or paint (same rule as GlobalMiniPlayer).
-    final route = ModalRoute.of(context);
-    if (route != null && !route.isCurrent && !_portal.isShowing) {
-      return const SizedBox.shrink();
-    }
-    final playing = ref.watch(audioStateProvider.select((s) => s.currentIndex != null));
+    // A book is loaded (not just "a paragraph is active"): stays put between
+    // paragraphs and chapters instead of collapsing and re-expanding.
+    final playing = ref.watch(audioStateProvider.select((s) => s.novel != null));
     if (!playing && !widget.tabs) return const SizedBox.shrink();
     final lite = lumenTierOf(context, ref) != LumenTier.full;
     final aura = ref.watch(currentAuraProvider);
@@ -182,7 +266,7 @@ class _TabGlyphs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = GoRouterState.of(context).uri.path;
+    final path = LumenNav.path;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
@@ -191,7 +275,7 @@ class _TabGlyphs extends StatelessWidget {
             icon: path.startsWith(t.$1) ? t.$3 : t.$2,
             label: t.$4,
             active: path.startsWith(t.$1),
-            onTap: () => context.go(t.$1),
+            onTap: () => LumenNav.go(t.$1),
           ),
       ],
     );
@@ -319,15 +403,29 @@ class _PlayingDockContent extends ConsumerWidget {
           ),
         ),
         if (tabs)
-          PopupMenuButton<String>(
-            tooltip: 'Go to',
-            icon: Icon(Icons.more_horiz, color: LumenColors.inkMid),
-            onSelected: (p) => context.go(p),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: '/novels', child: Text('Library')),
-              PopupMenuItem(value: '/downloads', child: Text('Downloads')),
-              PopupMenuItem(value: '/profile', child: Text('You')),
-            ],
+          Builder(
+            builder: (btn) => IconButton(
+              tooltip: 'Go to',
+              icon: Icon(Icons.more_horiz, color: LumenColors.inkMid),
+              onPressed: () async {
+                final nav = LumenNav.navContext;
+                final box = btn.findRenderObject() as RenderBox?;
+                if (nav == null || box == null) return;
+                final r = box.localToGlobal(Offset.zero) & box.size;
+                final screen = MediaQuery.sizeOf(btn);
+                final p = await showMenu<String>(
+                  context: nav,
+                  position: RelativeRect.fromLTRB(r.left, r.top - 150,
+                      screen.width - r.right, screen.height - r.top),
+                  items: const [
+                    PopupMenuItem(value: '/novels', child: Text('Library')),
+                    PopupMenuItem(value: '/downloads', child: Text('Downloads')),
+                    PopupMenuItem(value: '/profile', child: Text('You')),
+                  ],
+                );
+                if (p != null) LumenNav.go(p);
+              },
+            ),
           )
         else
           const SizedBox(width: 10),
@@ -357,11 +455,7 @@ class _MorphLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screen = Offset.zero & MediaQuery.sizeOf(context);
-    return BackButtonListener(
-      onBackButtonPressed: () async {
-        onClose();
-        return true;
-      },
+    return RepaintBoundary(
       child: AnimatedBuilder(
         animation: progress,
         builder: (context, _) {
@@ -370,6 +464,17 @@ class _MorphLayer extends StatelessWidget {
           final radius = (1 - t) * (from.height / 2) + t * 0;
           final genie = _genieFilter(1 - t, from, screen.size);
           if (genie != null) {
+            final player = Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: LumenColors.base.withValues(alpha: 0.93)),
+                _FullPlayer(
+                  onClose: onClose,
+                  onDragUpdate: onDragUpdate,
+                  onDragEnd: onDragEnd,
+                ),
+              ],
+            );
             return Stack(
               children: [
                 Positioned.fill(
@@ -398,21 +503,10 @@ class _MorphLayer extends StatelessWidget {
                 Positioned.fill(
                   child: Opacity(
                     opacity: (t / 0.12).clamp(0.0, 1.0),
+                    // Filter only while morphing: the open player draws
+                    // directly, with no offscreen pass per frame.
                     child: ImageFiltered(
-                      imageFilter: genie,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ColoredBox(
-                              color: LumenColors.base.withValues(alpha: 0.93)),
-                          _FullPlayer(
-                            onClose: onClose,
-                            onDragUpdate: onDragUpdate,
-                            onDragEnd: onDragEnd,
-                          ),
-                        ],
-                      ),
-                    ),
+                        enabled: t < 0.999, imageFilter: genie, child: player),
                   ),
                 ),
               ],
@@ -441,12 +535,13 @@ class _MorphLayer extends StatelessWidget {
                       ColoredBox(
                           color: LumenColors.base
                               .withValues(alpha: lite ? 0.94 : 0.7 + 0.25 * t)),
-                      LumenGlass(
-                        radius: radius,
-                        lite: lite,
-                        strength: 1 - t * 0.6,
-                        child: const SizedBox.expand(),
-                      ),
+                      if (t < 0.6)
+                        LumenGlass(
+                          radius: radius,
+                          lite: lite,
+                          strength: 1 - t * 0.6,
+                          child: const SizedBox.expand(),
+                        ),
                       if (t < 0.4)
                         Opacity(
                           opacity: (1 - t / 0.4).clamp(0.0, 1.0),
@@ -680,7 +775,8 @@ class _FullPlayer extends ConsumerWidget {
                     label: 'Voices & more',
                     onTap: () {
                       onClose();
-                      showNowPlayingModal(context);
+                      final nav = LumenNav.navContext;
+                      if (nav != null) showNowPlayingModal(nav);
                     },
                   ),
                   _Chip(
@@ -705,7 +801,8 @@ class _FullPlayer extends ConsumerWidget {
     if (novel == null || chapter == null) return;
     final args = ReaderArgs(
         novel: novel, chapter: chapter, startParagraph: s.currentIndex);
-    final router = GoRouter.of(context);
+    final router = LumenNav.router;
+    if (router == null) return;
     final onReader =
         router.routerDelegate.currentConfiguration.uri.path == '/reader';
     onClose();

@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'dart:ui' as ui;
 
 import '../lumen/aura_palette.dart';
 import '../lumen/lumen_settings.dart';
@@ -476,7 +475,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         (_followMode ||
             scrolled == null ||
             DateTime.now().difference(scrolled) > const Duration(seconds: 8));
-    final blurOn = focusOn && lumenTierOf(context, ref) == LumenTier.full;
     final aura = lumen ? ref.watch(currentAuraProvider) : null;
     return NotificationListener<ScrollStartNotification>(
       onNotification: _onUserScroll,
@@ -509,9 +507,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 fontSize: isTitle ? settings.fontSize + 6 : settings.fontSize,
                 fontWeight: isTitle ? FontWeight.w600 : FontWeight.normal,
                 height: isTitle ? 1.3 : 1.65,
-                color: isActive || isTitle
-                    ? AppColors.textDark
-                    : AppColors.textDark.withValues(alpha: 0.88),
+                // Focus field: everything but the voice recedes. Dimmed
+                // through the text colour, not an Opacity/blur layer, so it
+                // costs nothing per frame.
+                color: focusOn && !isActive
+                    ? AppColors.textDark.withValues(alpha: 0.4)
+                    : isActive || isTitle
+                        ? AppColors.textDark
+                        : AppColors.textDark.withValues(alpha: 0.88),
               );
               Widget text = isActive && narrating
                   ? WordLightText(
@@ -520,22 +523,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       style: textStyle,
                     )
                   : Text(_displayContent[index], style: textStyle);
-              if (focusOn && !isActive) {
-                // Focus field: everything but the voice recedes; a depth
-                // blur grows with distance (Full tier, nearby only).
-                final d = (index - currentIndex).abs();
-                if (blurOn && d <= 6) {
-                  final sigma = (0.5 * d).clamp(0.5, 2.0);
-                  text = ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(
-                      sigmaX: sigma,
-                      sigmaY: sigma,
-                    ),
-                    child: text,
-                  );
-                }
-                text = Opacity(opacity: 0.45, child: text);
-              }
               return Semantics(
                 key: key,
                 button: true,

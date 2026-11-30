@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../providers/audio_providers.dart';
 import '../theme/app_theme.dart';
 import 'aura_field.dart';
 import 'hyperspace.dart';
 import 'liquid_reveal.dart';
+import 'lumen_dock.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
@@ -13,8 +15,11 @@ import 'lumen_tokens.dart';
 /// Wraps the whole app when Lumen is on: black base, the aura field behind
 /// every screen, touch ripples, and the chapter-finished "bloom".
 class LumenRoot extends ConsumerWidget {
-  const LumenRoot({super.key, required this.child});
+  const LumenRoot({super.key, required this.child, this.router});
   final Widget child;
+
+  /// The app router, for the global dock (which lives above it).
+  final GoRouter? router;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,6 +51,7 @@ class LumenRoot extends ConsumerWidget {
           children: [
             const LumenAuraField(),
             child,
+            if (router != null) LumenDockHost(router: router!),
           ],
         ),
       ),

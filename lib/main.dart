@@ -278,7 +278,7 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
       theme: lumen ? buildLumenTheme() : buildTheme(),
       routerConfig: _router,
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => LumenRoot(child: child!),
+      builder: (context, child) => LumenRoot(router: _router, child: child!),
     );
   }
 }

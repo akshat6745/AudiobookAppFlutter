@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -8,7 +6,10 @@ import 'package:flutter/widgets.dart';
 /// toward you, so scrolling feels like flying along the list. Paint-only:
 /// layout, scroll positions and hit targets stay exact.
 class FlyThrough extends SingleChildRenderObjectWidget {
-  const FlyThrough({super.key, super.child, this.enabled = true});
+  // The child gets its own layer, so a scroll frame only moves a transform
+  // layer; the row itself is never re-recorded.
+  FlyThrough({super.key, Widget? child, this.enabled = true})
+      : super(child: RepaintBoundary(child: child));
   final bool enabled;
 
   @override
@@ -30,13 +31,12 @@ class RenderFlyThrough extends RenderProxyBox {
   ScrollPosition? _position;
   bool _enabled;
   Matrix4? _xf;
-  double _opacity = 1;
 
   set position(ScrollPosition? p) {
     if (p == _position) return;
-    if (attached) _position?.removeListener(markNeedsPaint);
+    if (attached) _position?.removeListener(_onScroll);
     _position = p;
-    if (attached) _position?.addListener(markNeedsPaint);
+    if (attached) _position?.addListener(_onScroll);
     markNeedsPaint();
   }
 
@@ -49,27 +49,40 @@ class RenderFlyThrough extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _position?.addListener(markNeedsPaint);
+    _position?.addListener(_onScroll);
+  }
+
+  // Only rows in (or just leaving) the 3D zones repaint on scroll; rows in
+  // the flat middle cost nothing.
+  bool _inZone = false;
+  void _onScroll() {
+    final f = _fraction();
+    final inZone = f != null && (f < 0.32 || f > 0.8);
+    if (inZone || _inZone) markNeedsPaint();
+    _inZone = inZone;
+  }
+
+  double? _fraction() {
+    if (!hasSize || !attached) return null;
+    final viewport = RenderAbstractViewport.maybeOf(this);
+    if (viewport is! RenderBox) return null;
+    final vb = viewport as RenderBox;
+    if (!vb.hasSize || vb.size.height <= 0) return null;
+    final top = localToGlobal(Offset.zero, ancestor: vb).dy;
+    return (top + size.height / 2) / vb.size.height;
   }
 
   @override
   void detach() {
-    _position?.removeListener(markNeedsPaint);
+    _position?.removeListener(_onScroll);
     super.detach();
   }
 
   void _compute() {
     _xf = null;
-    _opacity = 1;
-    if (!_enabled || !hasSize) return;
-    final viewport = RenderAbstractViewport.maybeOf(this);
-    if (viewport is! RenderBox) return;
-    final vb = viewport as RenderBox;
-    if (!vb.hasSize) return;
-    final top = localToGlobal(Offset.zero, ancestor: vb).dy;
-    final h = vb.size.height;
-    if (h <= 0) return;
-    final f = (top + size.height / 2) / h; // 0 top .. 1 bottom
+    if (!_enabled) return;
+    final f = _fraction(); // 0 top .. 1 bottom
+    if (f == null) return;
     // Recede: the top 30 % of the viewport.
     final back = ((0.3 - f) / 0.3).clamp(0.0, 1.2);
     // Rise: the bottom 18 %.
@@ -83,7 +96,6 @@ class RenderFlyThrough extends RenderProxyBox {
       ..scaleByDouble(1 - 0.22 * eb + 0.06 * rise, 1 - 0.22 * eb + 0.06 * rise, 1, 1)
       ..translateByDouble(-size.width / 2, -size.height, 0, 1);
     _xf = m;
-    _opacity = (1 - 0.75 * math.min(eb, 1.0)) * (1 - 0.5 * rise);
   }
 
   @override
@@ -96,10 +108,9 @@ class RenderFlyThrough extends RenderProxyBox {
       context.paintChild(child!, offset);
       return;
     }
-    final alpha = (_opacity * 255).round().clamp(0, 255);
-    layer = context.pushTransform(needsCompositing, offset, xf, (ctx, o) {
-      ctx.pushOpacity(o, alpha, (c2, o2) => c2.paintChild(child!, o2));
-    }, oldLayer: layer is TransformLayer ? layer as TransformLayer : null);
+    layer = context.pushTransform(
+        needsCompositing, offset, xf, (ctx, o) => ctx.paintChild(child!, o),
+        oldLayer: layer is TransformLayer ? layer as TransformLayer : null);
   }
 
   @override

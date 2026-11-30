@@ -114,14 +114,19 @@ class LumenTilt {
   static void acquire() {
     if (_users++ > 0) return;
     try {
-      _sub = accelerometerEventStream(samplingPeriod: SensorInterval.uiInterval)
+      // 20 Hz is plenty for a smoothed parallax and a quarter of the
+      // sensor wakeups of the UI rate.
+      _sub = accelerometerEventStream(
+              samplingPeriod: const Duration(milliseconds: 50))
           .listen((e) {
         // Phone upright in portrait ≈ (0, 9.8, 0); tilt = sideways / pitch.
         final target = Offset(
           (-e.x / 9.8).clamp(-1.0, 1.0),
           ((e.z / 9.8) - 0.35).clamp(-1.0, 1.0),
         );
-        value.value = Offset.lerp(value.value, target, 0.12)!;
+        final next = Offset.lerp(value.value, target, 0.3)!;
+        // Skip imperceptible changes so listeners don't rebuild for noise.
+        if ((next - value.value).distance > 0.004) value.value = next;
       }, onError: (_) {});
     } catch (_) {}
   }

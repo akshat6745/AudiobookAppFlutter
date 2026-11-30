@@ -71,7 +71,15 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
     }
   }
 
-  void _onTilt() => _lastActivity = DateTime.now();
+  // Only a real tilt counts as activity: hand tremor must not keep the
+  // field awake.
+  Offset _tiltSeen = Offset.zero;
+  void _onTilt() {
+    final v = LumenTilt.value.value;
+    if ((v - _tiltSeen).distance < 0.06) return;
+    _tiltSeen = v;
+    _wake();
+  }
 
   void _tick(Duration elapsed) {
     if (elapsed - _lastFrame < const Duration(milliseconds: 33)) return;
@@ -82,7 +90,8 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
     final idleFor = DateTime.now().difference(_lastActivity);
     final colorDone = DateTime.now().difference(_colorStart) >
         const Duration(milliseconds: 1400);
-    if (!playing && colorDone && idleFor > const Duration(seconds: 4)) {
+    final settled = (_energy - (playing ? 1.0 : 0.0)).abs() < 0.02;
+    if (settled && colorDone && idleFor > const Duration(seconds: 4)) {
       _ticker.stop();
       _lastFrame = Duration.zero;
     }
