@@ -448,7 +448,7 @@ Future<void> _showSleepTimerSheet(BuildContext context, WidgetRef ref) {
               leading: const Icon(Icons.bookmark_outline),
               title: const Text('End of chapter'),
               trailing: timer.mode == SleepTimerMode.endOfChapter
-                  ? const Icon(Icons.check, color: AppColors.primary)
+                  ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
                   : null,
               onTap: () => pick(notifier.setEndOfChapter),
             ),
@@ -678,7 +678,9 @@ class _PresetChip extends StatelessWidget {
           color: AppColors.cardDark,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isActive ? AppColors.primary : Colors.transparent,
+            color: isActive
+                ? Theme.of(context).colorScheme.primary
+                : Colors.transparent,
             width: 1.5,
           ),
         ),
