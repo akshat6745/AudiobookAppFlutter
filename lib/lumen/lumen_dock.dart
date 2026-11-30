@@ -125,9 +125,14 @@ class _LumenDockState extends ConsumerState<LumenDock>
             radius: height / 2,
             tint: aura.dominant,
             lite: lite,
-            child: playing
-                ? _PlayingDockContent(tabs: widget.tabs, onOpen: open)
-                : const _TabGlyphs(),
+            // The dock is a fixed-height control: cap text growth here.
+            // The full player and every screen honour system text size.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: playing
+                  ? _PlayingDockContent(tabs: widget.tabs, onOpen: open)
+                  : const _TabGlyphs(),
+            ),
           ),
         ),
       ),

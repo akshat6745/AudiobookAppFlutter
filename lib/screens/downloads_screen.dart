@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/liquid_fill.dart';
+import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
@@ -26,14 +28,20 @@ class DownloadsScreen extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(
-                AppSpace.gutter, AppSpace.xl, AppSpace.gutter, AppSpace.md),
+              AppSpace.gutter,
+              AppSpace.xl,
+              AppSpace.gutter,
+              AppSpace.md,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('AVAILABLE OFFLINE', style: AppText.overline),
                 const SizedBox(height: AppSpace.xs),
-                Text('Downloads',
-                    style: Theme.of(context).textTheme.headlineMedium),
+                Text(
+                  'Downloads',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
               ],
             ),
           ),
@@ -58,11 +66,16 @@ class DownloadsScreen extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.download_for_offline_outlined,
-                  size: 40, color: AppColors.primary),
+              Icon(
+                Icons.download_for_offline_outlined,
+                size: 40,
+                color: AppColors.primary,
+              ),
               SizedBox(height: AppSpace.lg),
-              Text('Nothing downloaded yet',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              Text(
+                'Nothing downloaded yet',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
               SizedBox(height: AppSpace.sm),
               Text(
                 'Open a book and tap "Download next 5", or the download '
@@ -78,11 +91,14 @@ class DownloadsScreen extends ConsumerWidget {
 
     final groups = groupBy(state.items, (DownloadedChapter d) => d.novelName)
         .entries
-        .map((e) => _BookGroup(
-              novel: _novelFor(e.key, novels),
-              chapters: e.value.sorted(
-                  (a, b) => a.chapterNumber.compareTo(b.chapterNumber)),
-            ))
+        .map(
+          (e) => _BookGroup(
+            novel: _novelFor(e.key, novels),
+            chapters: e.value.sorted(
+              (a, b) => a.chapterNumber.compareTo(b.chapterNumber),
+            ),
+          ),
+        )
         .sorted((a, b) => b.latest.compareTo(a.latest));
 
     return RefreshIndicator(
@@ -134,55 +150,92 @@ class _BookSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final novel = group.novel;
     final count = group.chapters.length;
+    final lumen = ref.watch(lumenEnabledProvider);
+    final done = group.chapters
+        .where((c) => c.status == DownloadStatusValue.completed)
+        .length;
+    final total = novel.chapterCount;
+    final flowing =
+        lumen &&
+        ref.watch(
+          downloadsProvider.select(
+            (s) => group.chapters.any(
+              (c) =>
+                  s.active.containsKey(c.downloadId) ||
+                  c.status == DownloadStatusValue.pending ||
+                  c.status == DownloadStatusValue.processing,
+            ),
+          ),
+        );
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.md,
+        AppSpace.md,
+        AppSpace.xs,
+        AppSpace.sm,
+      ),
+      child: Row(
+        children: [
+          BookCover(slug: novel.slug, title: novel.title, width: 40),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  novel.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  count == 1 ? '1 chapter' : '$count chapters',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) {
+              if (v == 'remove') _confirmRemoveAll(context, ref);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'remove',
+                child: Text('Remove all for this book'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.lg),
       child: Material(
-        color: AppColors.surfaceDark,
+        color: lumen
+            ? Colors.white.withValues(alpha: 0.04)
+            : AppColors.surfaceDark,
         borderRadius: BorderRadius.circular(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpace.md, AppSpace.md, AppSpace.xs, AppSpace.sm),
-              child: Row(
-                children: [
-                  BookCover(slug: novel.slug, title: novel.title, width: 40),
-                  const SizedBox(width: AppSpace.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(novel.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 2),
-                        Text(
-                          count == 1 ? '1 chapter' : '$count chapters',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: 'More',
-                    onSelected: (v) {
-                      if (v == 'remove') _confirmRemoveAll(context, ref);
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'remove',
-                        child: Text('Remove all for this book'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            if (lumen)
+              LiquidFill(
+                fill: total != null && total > 0 ? done / total : 1,
+                flowing: flowing,
+                child: header,
+              )
+            else
+              header,
             const Divider(),
             for (final item in group.chapters)
               _ChapterRow(novel: novel, item: item),
@@ -231,13 +284,14 @@ class _ChapterRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final active = ref.watch(
-        downloadsProvider.select((s) => s.active[item.downloadId]));
-    final ready = active == null && item.status == DownloadStatusValue.completed;
+      downloadsProvider.select((s) => s.active[item.downloadId]),
+    );
+    final ready =
+        active == null && item.status == DownloadStatusValue.completed;
     // A "complete" record can still have gaps if some paragraphs failed
     // every retry. Surface a repair button for those.
-    final hasGaps = ready &&
-        item.totalFiles > 0 &&
-        item.completedFiles < item.totalFiles;
+    final hasGaps =
+        ready && item.totalFiles > 0 && item.completedFiles < item.totalFiles;
     final title = (item.chapterTitle ?? '').trim();
 
     return ListTile(
@@ -251,8 +305,8 @@ class _ChapterRow extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 14),
       ),
-      subtitle: active != null &&
-              active.status == DownloadStatusValue.processing
+      subtitle:
+          active != null && active.status == DownloadStatusValue.processing
           ? Padding(
               padding: const EdgeInsets.only(top: 4),
               child: LinearProgressIndicator(

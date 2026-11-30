@@ -12,7 +12,7 @@ class LoudnessEnvelope {
   const LoudnessEnvelope(this.values);
 
   double at(Duration position) {
-    if (values.isEmpty) return 0;
+    if (values.isEmpty || position.isNegative) return 0;
     final i = position.inMilliseconds ~/ stepMs;
     if (i < 0 || i >= values.length) return 0;
     return values[i];

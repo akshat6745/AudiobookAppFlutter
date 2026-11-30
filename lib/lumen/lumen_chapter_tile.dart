@@ -156,7 +156,7 @@ class _LumenChapterTileState extends ConsumerState<LumenChapterTile>
 
 class _TimelinePainter extends CustomPainter {
   _TimelinePainter({
-    Listenable? repaint,
+    super.repaint,
     required this.pulse,
     required this.color,
     required this.above,
@@ -164,7 +164,7 @@ class _TimelinePainter extends CustomPainter {
     required this.finished,
     required this.current,
     required this.downloaded,
-  }) : super(repaint: repaint);
+  });
 
   final double Function() pulse;
   final Color color;

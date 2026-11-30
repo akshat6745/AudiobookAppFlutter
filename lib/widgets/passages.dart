@@ -9,7 +9,10 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../lumen/lumen_fx.dart';
+import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
+import '../providers/audio_providers.dart';
 import '../models/novel.dart';
 import '../models/saved_passage.dart';
 import '../providers/passages_provider.dart';
@@ -71,6 +74,9 @@ Future<void> showParagraphActions(
               ),
               title: Text(saved != null ? 'Remove saved passage' : 'Save passage'),
               onTap: () async {
+                // Read before the sheet (and this Consumer) goes away.
+                final lumen = ref.read(lumenSettingsProvider);
+                final narrating = ref.read(audioStateProvider).isPlaying;
                 Navigator.of(sheetCtx).pop();
                 try {
                   if (saved != null) {
@@ -79,6 +85,10 @@ Future<void> showParagraphActions(
                         const SnackBar(content: Text('Passage removed')));
                   } else {
                     await notifier.save(chapter.chapterNumber, readerIndex, text);
+                    if (lumen.enabled) {
+                      if (lumen.haptics) LumenHaptics.land();
+                      if (lumen.sound) LumenSounds.tink(narrating: narrating);
+                    }
                     messenger.showSnackBar(const SnackBar(
                         content: Text('Saved to this book\'s passages')));
                   }
