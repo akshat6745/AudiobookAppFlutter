@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -46,6 +47,33 @@ class _OrbVisualState extends ConsumerState<OrbVisual> {
     final aura = ref.watch(currentAuraProvider);
     final tier = lumenTierOf(context, ref);
     final Listenable source = widget.preview ?? pulse;
+    if (ref.watch(lumenSettingsProvider.select((s) => s.particleOrb))) {
+      final still = tier == LumenTier.still;
+      return RepaintBoundary(
+        child: SizedBox.square(
+          dimension: widget.size,
+          child: CustomPaint(
+            painter: _ParticleOrbPainter(
+              repaint: source,
+              aura: aura,
+              count: widget.size >= 80 ? 460 : 150,
+              frame: () {
+                final p = widget.preview?.value;
+                final playing = p?.$1 ?? pulse.playing;
+                _active += ((playing ? 1.0 : 0.0) - _active) * 0.15;
+                return (
+                  // Still: no spin or ripple, only the glow follows the voice.
+                  time: still ? 0.0 : _clock.elapsedMilliseconds / 1000,
+                  level: (p?.$2 ?? pulse.level) * (still ? 0.4 : 1.0),
+                  active: _active,
+                  loading: p == null && pulse.loading ? 1.0 : 0.0,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    }
     return RepaintBoundary(
       child: SizedBox.square(
         dimension: widget.size,
@@ -457,3 +485,116 @@ String sleepLabel(SleepTimerState st) => switch (st.mode) {
       SleepTimerMode.endOfChapter => 'End of chapter',
       SleepTimerMode.duration => formatCountdown(st.remaining() ?? Duration.zero),
     };
+
+/// Particle Voice Orb: a slowly turning sphere of light points. The voice
+/// pushes the particles outward (each with its own phase, so the surface
+/// ripples instead of just scaling), and a soft core glows with loudness.
+/// Three batched point draws per frame; repaints only while the pulse
+/// ticks (narration playing), otherwise it holds still and costs nothing.
+class _ParticleOrbPainter extends CustomPainter {
+  _ParticleOrbPainter({
+    required Listenable repaint,
+    required this.frame,
+    required this.aura,
+    required this.count,
+  }) : super(repaint: repaint);
+
+  final _OrbFrame Function() frame;
+  final AuraColors aura;
+  final int count;
+
+  static final _spheres = <int, Float32List>{};
+  static final _bufs = <int, List<Float32List>>{};
+
+  /// Even points on a unit sphere (Fibonacci lattice) + a random phase.
+  static Float32List _sphere(int n) => _spheres.putIfAbsent(n, () {
+        final out = Float32List(n * 4);
+        final rnd = math.Random(11);
+        const golden = 2.399963229728653;
+        for (var i = 0; i < n; i++) {
+          final y = 1 - (i + 0.5) / n * 2;
+          final r = math.sqrt(1 - y * y);
+          final a = i * golden;
+          out[i * 4] = math.cos(a) * r;
+          out[i * 4 + 1] = y;
+          out[i * 4 + 2] = math.sin(a) * r;
+          out[i * 4 + 3] = rnd.nextDouble();
+        }
+        return out;
+      });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final f = frame();
+    final pts = _sphere(count);
+    final c = size.center(Offset.zero);
+    final base = size.shortestSide * 0.36;
+    final t = f.time;
+    final level = f.level.clamp(0.0, 1.0);
+    final active = f.active;
+    // Spin: slow when paused, faster while loading.
+    final spin = t * (0.12 + 0.18 * active + 0.9 * f.loading);
+    final cy = math.cos(spin), sy = math.sin(spin);
+    const tilt = 0.38;
+    final ct = math.cos(tilt), st = math.sin(tilt);
+
+    // Reused buffers: no allocation per frame.
+    final buf = _bufs.putIfAbsent(count, () => List.generate(3, (_) => Float32List(count * 2)));
+    final n = [0, 0, 0];
+    for (var i = 0; i < count; i++) {
+      var x = pts[i * 4], y = pts[i * 4 + 1], z = pts[i * 4 + 2];
+      final ph = pts[i * 4 + 3];
+      // Rotate around Y, then tip toward the viewer around X.
+      final x1 = x * cy + z * sy;
+      final z1 = -x * sy + z * cy;
+      final y2 = y * ct - z1 * st;
+      final z2 = y * st + z1 * ct;
+      x = x1;
+      y = y2;
+      z = z2;
+      final ripple = math.sin(t * 4.2 + ph * 6.283 + y * 3);
+      final breathe = 0.03 * math.sin(t * 1.1 + ph * 9);
+      final r = base *
+          (0.86 + breathe + active * (0.06 + 0.26 * level * (0.65 + 0.35 * ripple)) +
+              f.loading * 0.08 * ripple);
+      final px = c.dx + x * r, py = c.dy + y * r;
+      final b = z > 0.35 ? 2 : (z > -0.3 ? 1 : 0);
+      buf[b][n[b]++] = px;
+      buf[b][n[b]++] = py;
+    }
+
+    // Core glow: the voice's heat.
+    canvas.drawCircle(
+        c,
+        base * 0.95,
+        Paint()
+          ..shader = RadialGradient(colors: [
+            aura.dominant.withValues(alpha: 0.10 + 0.35 * active * level),
+            aura.dominant.withValues(alpha: 0.0),
+          ]).createShader(Rect.fromCircle(center: c, radius: base * 0.95)));
+
+    final dot = size.shortestSide / 110;
+    void layer(int b, Color col, double w) {
+      if (n[b] == 0) return;
+      canvas.drawRawPoints(
+          ui.PointMode.points,
+          Float32List.sublistView(buf[b], 0, n[b]),
+          Paint()
+            ..color = col
+            ..strokeWidth = w
+            ..strokeCap = StrokeCap.round
+            ..blendMode = BlendMode.plus);
+    }
+
+    final glow = 0.55 + 0.45 * active;
+    layer(0, aura.vibrant.withValues(alpha: 0.35 * glow), dot * 1.1);
+    layer(1, Color.lerp(aura.dominant, Colors.white, 0.25)!
+        .withValues(alpha: 0.7 * glow), dot * 1.6);
+    layer(2, Color.lerp(aura.dominant, Colors.white, 0.65)!
+        .withValues(alpha: 0.95 * glow), dot * 2.2);
+  }
+
+  @override
+  bool shouldRepaint(_ParticleOrbPainter old) =>
+      old.aura != aura || old.count != count;
+}

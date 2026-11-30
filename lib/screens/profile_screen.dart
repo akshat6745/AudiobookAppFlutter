@@ -294,6 +294,13 @@ class _AppearanceSection extends ConsumerWidget {
             value: st.tilt,
             onChanged: (v) => n.update(st.copyWith(tilt: v)),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Particle orb'),
+            subtitle: const Text('Off: the glass orb'),
+            value: st.particleOrb,
+            onChanged: (v) => n.update(st.copyWith(particleOrb: v)),
+          ),
         ],
         if (kDebugMode)
           ListTile(

@@ -21,12 +21,16 @@ class LumenSettings {
   final bool sound; // off by default
   final bool tilt;
 
+  /// Voice Orb drawn as a cloud of light particles instead of glass.
+  final bool particleOrb;
+
   const LumenSettings({
     this.enabled = false,
     this.tier = LumenTierChoice.auto,
     this.haptics = true,
     this.sound = false,
     this.tilt = true,
+    this.particleOrb = true,
   });
 
   LumenSettings copyWith({
@@ -35,6 +39,7 @@ class LumenSettings {
     bool? haptics,
     bool? sound,
     bool? tilt,
+    bool? particleOrb,
   }) =>
       LumenSettings(
         enabled: enabled ?? this.enabled,
@@ -42,6 +47,7 @@ class LumenSettings {
         haptics: haptics ?? this.haptics,
         sound: sound ?? this.sound,
         tilt: tilt ?? this.tilt,
+        particleOrb: particleOrb ?? this.particleOrb,
       );
 
   Map<String, dynamic> toJson() => {
@@ -50,6 +56,7 @@ class LumenSettings {
         'haptics': haptics,
         'sound': sound,
         'tilt': tilt,
+        'particleOrb': particleOrb,
       };
 
   factory LumenSettings.fromJson(Map<String, dynamic> j) => LumenSettings(
@@ -59,6 +66,7 @@ class LumenSettings {
         haptics: j['haptics'] as bool? ?? true,
         sound: j['sound'] as bool? ?? false,
         tilt: j['tilt'] as bool? ?? true,
+        particleOrb: j['particleOrb'] as bool? ?? true,
       );
 }
 
