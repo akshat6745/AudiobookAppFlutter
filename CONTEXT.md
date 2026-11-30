@@ -1,4 +1,154 @@
-# Flutter Audiobook App — Session Handoff
+# Session handoff: build the AI features
+
+Written 2026-12-01 at the end of the Lumen redesign session. Read this, then
+`docs/AI_FEATURES_PLAN.md` (the build plan) and `docs/DESIGN_2100.md` §7 (the
+product and cost reasoning behind it).
+
+## The task
+
+Implement `docs/AI_FEATURES_PLAN.md`, steps 1 to 5, in the plan's order:
+
+1. Foundation: schema, provider interface, budget guard, job loop.
+2. Chapter insights and the "Previously…" recap.
+3. Ask the book.
+4. Character voices.
+5. Ambient soundscape.
+
+Step 6 (switching on paid models) is a set of triggers and a config change,
+not code to write now.
+
+Each step should work on its own and run at $0 on the Workers AI free tier.
+Every step sits behind the server flag `AI_FEATURES=recap,ask,voices,ambience`.
+
+## Repositories and branches
+
+| What | Path | Branch | State |
+|---|---|---|---|
+| Backend (**this is what production runs**) | `../AudioBookPython-progress` (a git worktree) | `progress-paragraph`, tracking `origin/r2-player-api` | Clean; same as production |
+| Backend (old checkout) | `../AudioBookPython` | `student-tts-r2-worker` | **Not deployed. Don't build on it.** It does hold the `.env` the tools read. |
+| App (Flutter) | `.` (`AudiobookAppFlutter`) | `design/lumen` | Local commits only, not pushed. Includes the Lumen UI. |
+| Website | `../audiobook-web` | `main` deploys to Netlify | Not part of this task unless asked |
+
+Do backend work in the worktree. Keep each step's commits separate.
+
+## Hard rules (from the user)
+
+- **Commits:** commit locally whenever useful.
+- **Push and deploy:** push, deploy, or run a migration on the production D1 database only after the user says OK.
+- **Secrets:**
+  - They live in `.env` files. Never print or commit them.
+  - The token currently in `CF_API_TOKEN` has D1 and R2 rights. Workers AI must be added to it in the Cloudflare dashboard, and **the user has to do that**.
+  - The paid provider stays off: `AI_MONTHLY_BUDGET_USD=0`.
+  - There is no `ANTHROPIC_API_KEY` yet.
+- **Answers:** short and direct, with one recommendation instead of a list of options.
+- **No subagents** unless the user asks for them.
+- **No local models:**
+  - The server is an e2-micro with 969 MB of RAM.
+  - The Mac has 16 GB and has frozen near its memory limit before.
+  - All model calls go out over HTTP.
+- **The phone:**
+  - Install builds only to the personal profile: `adb install -r --user 0 …`.
+  - The user often has the phone in hand. Ask before driving it with adb taps; their touches mix with yours.
+
+## Backend facts you'll need
+
+- **App setup:**
+  - `app/main.py` defines `lifespan` at line ~48; start the AI job loop there.
+  - Routers are registered around line ~101. Add an `app/api/ai.py` router.
+- **D1 access:**
+  - `app/services/cloudflare_service.py` has `D1Client.query/execute`, called over the Cloudflare REST API with `CF_ACCOUNT_ID` / `CF_API_TOKEN`.
+  - Workers AI uses the same API: `POST /accounts/{id}/ai/run/@cf/meta/llama-3.1-8b-instruct`.
+- **Chapter text:** `get_chapter_paragraphs(r2_key)` in the same file. The key comes from `chapters.r2_content_path` in D1.
+- **Progress:** `POST /user/progress` is in `app/api/user.py:365`.
+  - Hook the look-ahead enqueue there: `INSERT OR IGNORE` jobs for chapters N to N+3.
+  - The server knows each user's `lastChapterRead` and paragraph. That is what keeps the recap and Ask free of spoilers.
+- **Migrations:**
+  - SQL files live in `sql/` and are named `add_<feature>.sql`. Use `sql/add_ai.sql`, not the plan's `0005_ai.sql`.
+  - wrangler isn't logged in. Apply migrations through the D1 HTTP API using `CF_ACCOUNT_ID`, `CF_API_TOKEN` and `D1_DATABASE_ID` from `../AudioBookPython/.env`, and only after the user's OK.
+- **Workers:** gunicorn runs several, so claim each job with one lease query (`UPDATE … WHERE status='queued' OR leased_until < now RETURNING …`).
+- **Tests:** they are in `tests/`; run them with `pytest`. Use a fake provider, so no test makes a real model call. The quality eval is opt-in: `pytest -m ai_eval`.
+- **Deploying** (only after OK):
+  - Ship `git archive HEAD` to the VM.
+  - SSH as `aaggarwal@audiobook-api` and use the release in `/home/aaggarwal/release`.
+  - **Keep the server's own `.env`**; it has prod-only keys. Don't run `scripts/gce/deploy.sh` as-is, because it overwrites that `.env`.
+  - Then run `sudo DOMAIN=34.3.108.45.sslip.io docker compose -f docker-compose.prod.yml up -d --build`.
+  - The gcloud CLI uses its own config: `CLOUDSDK_CONFIG=~/.config/gcloud-audiobook`.
+  - Production URL: https://34.3.108.45.sslip.io
+
+## App facts you'll need
+
+Read `CLAUDE.md` and `.ai-context/CONTEXT.md` first. These are the rules most
+likely to bite:
+
+- **Paragraph index:** the app's list starts with the title line, so `content[0]` is the title. Offline audio for paragraph k ≥ 1 is `{k-1}.mp3`. Any `paragraph_index` coming from the backend must be mapped (backend index + 1 = app index).
+- **Voices:** voice changes must go through `AudioCacheManager.updateVoices`. Character voices (step 4) must be part of each paragraph's cache key and must never change the shared voice fields.
+- **Progress:** it is kept only on the server, never stored in the app.
+- **Two looks:** the app has two UIs. Lamplight is the default; Lumen is a beta toggled by `LumenSettings.enabled` and lives in `lib/lumen/`. AI features need an entry point in both.
+
+### Where the AI UI plugs in
+
+- **"Previously…" recap chip:**
+  - Lumen: the library hero (`_Hero` in `lib/lumen/lumen_library.dart`) and the chip row of the full player (`_FullPlayer` in `lib/lumen/lumen_dock.dart`).
+  - Lamplight: the resume card in `lib/screens/novel_list_screen.dart` and `lib/widgets/now_playing_modal.dart`.
+- **Ask sheet:**
+  - Opened from a full-player chip and from the book page (`lib/widgets/chapter_list/book_header.dart`).
+  - In Lumen, open sheets with `LumenNav.navContext`. The Lumen dock sits above the router, so `context` there has no Navigator. Copy the pattern of `showVoicesSheet` in `now_playing_modal.dart`.
+- **"Character voices" toggle:**
+  - Goes in `showVoicesSheet` (`now_playing_modal.dart`).
+  - The per-book override goes beside the existing book voices (`book_voices_provider.dart`).
+- **Ambience:**
+  - Play it on a second `just_audio` player with `handleAudioSessionActivation: false`, like `LumenSounds` in `lib/lumen/lumen_fx.dart`.
+  - Keep it off by default, at −24 dB under the narration.
+
+### Lumen design rules, if you add Lumen UI
+
+- **Colours:** dark glass (`LumenGlass`) with ink text (`LumenColors`). The only colour comes from the book's aura. No amber.
+- **Animation clock:** any animation runs on the shared clock `FramePacer` in `lumen_fx.dart`, capped at 30 fps. Never a free-running `Ticker`.
+- **No per-frame blur:** no blur or text shadow on anything that redraws every frame.
+- **Play state:** use `steadyNarratingProvider` (in `lib/lumen/playback_pulse.dart`) to know whether narration is playing. Raw `isPlaying` flickers between paragraphs.
+
+### Commands
+
+- **Check and test:** `flutter analyze`, then `flutter test` (180 pass).
+- **Profile build** (from the app folder):
+
+```
+export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+CLIENT_ID=$(grep '^GOOGLE_CLIENT_ID=' ../AudioBookPython/.env | cut -d= -f2- | tr -d '"'"'"' \r')
+flutter build apk --profile --dart-define=GOOGLE_SERVER_CLIENT_ID="$CLIENT_ID"
+adb install -r --user 0 build/app/outputs/flutter-apk/app-profile.apk
+```
+
+- **Production build:** `zsh tool/install_personal.sh` does a release build and installs it.
+
+## Decisions already made (don't re-open)
+
+- **Default model:** Workers AI `@cf/meta/llama-3.1-8b-instruct`, free up to 10k neurons a day, with a cap of `AI_DAILY_NEURON_CAP=9000`.
+- **Paid model:** Claude Haiku 5.5, only once a step 6 trigger fires. Use the official `anthropic` SDK, and the Batch API for backfill.
+- **Gemini's free tier is excluded,** because it trains on the data.
+- **AI runs once per chapter,** never once per listener. Only Ask makes a call per user, and it has a cache, a glossary shortcut and a quota of 10 a day.
+- **Chapters are queued lazily** as readers approach them (N to N+3). Uploads queue nothing.
+- **Spoiler safety** is the server's job, based on `lastChapterRead`.
+- **Before step 4,** hand-label 20 chapters from 3 books into `tests/ai_eval/`. **The user has to help pick the books and check the labels.**
+
+## Things the user must do
+
+1. Add the Workers AI permission to the Cloudflare API token, then update `CF_API_TOKEN` in the server's `.env` if it's a new token.
+2. Approve each production step: the D1 migration, the deploy, and enabling `AI_FEATURES`.
+3. Help with the 20-chapter eval set before step 4.
+4. For step 5, choose (or approve) 12 CC0 ambience loops, which get uploaded to R2 at `ambience/{mood}.ogg`.
+
+## Still open from the Lumen session
+
+These aren't part of the AI task, but don't break them:
+
+- The `design/lumen` branch has not been pushed.
+- The reader's recenter fix (`_scrollToActive` in `reader_screen.dart`) hasn't been checked on the phone yet.
+
+---
+
+# Earlier handoff: the original Flutter port (kept for history)
+
 
 ## Why this project exists
 
