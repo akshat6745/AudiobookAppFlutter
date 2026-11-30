@@ -105,7 +105,7 @@ class DownloadsScreen extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () => ref.read(downloadsProvider.notifier).refresh(),
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, 120),
+        padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, 170),
         itemCount: groups.length,
         itemBuilder: (_, i) => _BookSection(group: groups[i]),
       ),

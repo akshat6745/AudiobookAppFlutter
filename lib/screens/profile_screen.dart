@@ -28,7 +28,7 @@ class ProfileScreen extends ConsumerWidget {
           AppSpace.gutter,
           AppSpace.xl,
           AppSpace.gutter,
-          120,
+          170,
         ),
         children: [
           Row(

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'lumen/lumen_dock.dart';
 import 'lumen/lumen_lab_screen.dart';
 import 'models/chapter.dart';
 import 'models/novel.dart';
@@ -22,6 +23,7 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 GoRouter appRouter(WidgetRef ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
+    observers: [lumenPopupObserver],
     initialLocation: '/novels',
     redirect: (context, state) {
       final user = ref.read(authProvider).user;

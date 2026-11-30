@@ -37,6 +37,55 @@ Future<void> showNowPlayingModal(BuildContext context) {
   );
 }
 
+/// Just the voice settings (narrator, dialogue, Hindi, engine, presets),
+/// for players that already show transport and speed (the Lumen player).
+/// Uses the theme's sheet colour, so it matches whichever look is on.
+Future<void> showVoicesSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => DraggableScrollableSheet(
+      initialChildSize: 0.72,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (_, controller) => SingleChildScrollView(
+        controller: controller,
+        padding: const EdgeInsets.fromLTRB(
+            AppSpace.gutter, AppSpace.md, AppSpace.gutter, AppSpace.xxl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Voices & narration',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            const _VoicesSubtitle(),
+            const SizedBox(height: AppSpace.lg),
+            const _PresetsRow(),
+            const _SectionLabel(label: 'Voice generation'),
+            const SizedBox(height: AppSpace.sm),
+            const TtsModeSelector(),
+            const SizedBox(height: 6),
+            const _EngineStatusBanner(),
+            const SizedBox(height: 20),
+            const _SectionLabel(label: 'Narrator voice'),
+            const SizedBox(height: AppSpace.sm),
+            const _VoiceChips(role: _VoiceRole.narrator),
+            const SizedBox(height: 20),
+            const _SectionLabel(label: 'Dialogue voice'),
+            const SizedBox(height: AppSpace.sm),
+            const _VoiceChips(role: _VoiceRole.dialogue),
+            const SizedBox(height: 20),
+            const _SectionLabel(label: 'Hindi voice'),
+            const SizedBox(height: AppSpace.sm),
+            const _HindiVoiceChips(),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Full player. Hierarchy: what you're listening to → where you are in the
 /// chapter → transport → speed / sleep / read-along. Voice & engine settings
 /// are still here but collapsed — they're set once, not every session.

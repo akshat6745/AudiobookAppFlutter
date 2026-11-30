@@ -31,6 +31,28 @@ class LumenNav {
   static BuildContext? get navContext => rootNavigatorKey.currentContext;
 }
 
+/// Counts sheets, dialogs and menus on the app navigator: the dock steps
+/// aside while one is open (it lives above the navigator, so it would
+/// otherwise float over them).
+class LumenPopupObserver extends NavigatorObserver {
+  final open = ValueNotifier(0);
+  void _add(Route<dynamic>? r, int d) {
+    if (r is PopupRoute) open.value = (open.value + d).clamp(0, 99);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _add(route, 1);
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _add(route, -1);
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _add(route, -1);
+}
+
+final lumenPopupObserver = LumenPopupObserver();
+
 /// One dock for the whole app, drawn above every route (in LumenRoot), so
 /// it never moves, flickers or remounts during page transitions. It has
 /// its own Overlay for the morph, tooltips and menus.
@@ -45,9 +67,11 @@ class LumenDockHost extends StatefulWidget {
 class _LumenDockHostState extends State<LumenDockHost> {
   late final OverlayEntry _entry = OverlayEntry(
     builder: (_) => ListenableBuilder(
-      listenable: widget.router.routerDelegate,
+      listenable: Listenable.merge(
+          [widget.router.routerDelegate, lumenPopupObserver.open]),
       builder: (context, _) {
         final path = LumenNav.path;
+        final popup = lumenPopupObserver.open.value > 0;
         if (path.isEmpty || path == '/login' || path == '/register') {
           return const SizedBox.shrink();
         }
@@ -57,8 +81,14 @@ class _LumenDockHostState extends State<LumenDockHost> {
         }
         return Align(
           alignment: Alignment.bottomCenter,
-          child: LumenDock(
-              tabs: LumenNav.tabPaths.any((t) => path.startsWith(t))),
+          // Hidden (state kept) while a sheet or dialog is up.
+          child: Visibility(
+            visible: !popup,
+            maintainState: true,
+            maintainAnimation: true,
+            child: LumenDock(
+                tabs: LumenNav.tabPaths.any((t) => path.startsWith(t))),
+          ),
         );
       },
     ),
@@ -108,6 +138,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
   Rect _from = Rect.zero;
 
   static const height = 64.0;
+  static const _tabRow = 46.0;
 
   bool get _reduced => lumenTierOf(context, ref) == LumenTier.still;
 
@@ -125,6 +156,16 @@ class _LumenDockState extends ConsumerState<LumenDock>
   // joins the router's back dispatcher directly (what BackButtonListener
   // does inside a route).
   ChildBackButtonDispatcher? _back;
+
+  // Android predictive back only asks the app when the app has said it can
+  // handle a pop; on a root tab it hasn't, so Back would close the app.
+  // Claim it while the player is open, then hand it back to the router.
+  void _claimBack(bool open) {
+    if (!mounted) return;
+    NavigationNotification(
+            canHandlePop: open || (LumenNav.router?.canPop() ?? false))
+        .dispatch(context);
+  }
   Future<bool> _onBack() async {
     if (!_portal.isShowing) return false;
     close();
@@ -147,6 +188,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
         (s == AnimationStatus.completed && _morph.value <= 0.001);
     if (closed && _portal.isShowing) {
       _portal.hide();
+      _claimBack(false);
       setState(() {});
     }
   }
@@ -161,6 +203,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
     if (!_portal.isShowing) {
       _captureRect();
       _back?.takePriority();
+      _claimBack(true);
       _portal.show();
       setState(() {});
     }
@@ -199,6 +242,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
     if (!playing && !widget.tabs) return const SizedBox.shrink();
     final lite = lumenTierOf(context, ref) != LumenTier.full;
     final aura = ref.watch(currentAuraProvider);
+    final twoTier = playing && widget.tabs;
 
     final capsule = AnimatedBuilder(
       animation: _morph,
@@ -212,18 +256,32 @@ class _LumenDockState extends ConsumerState<LumenDock>
         curve: Curves.easeOutCubic,
         child: SizedBox(
           key: _capsuleKey,
-          height: height,
+          height: twoTier ? height + _tabRow : height,
           child: LumenGlass(
-            radius: height / 2,
+            radius: twoTier ? 30 : height / 2,
             tint: aura.dominant,
             lite: lite,
             // The dock is a fixed-height control: cap text growth here.
             // The full player and every screen honour system text size.
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.3,
-              child: playing
-                  ? _PlayingDockContent(tabs: widget.tabs, onOpen: open)
-                  : const _TabGlyphs(),
+              child: !playing
+                  ? const _TabGlyphs()
+                  : twoTier
+                      // Playing on a tab: the player on top, the tabs
+                      // underneath, so switching tabs is still one tap.
+                      ? Column(children: [
+                          SizedBox(
+                            height: height,
+                            child: _PlayingDockContent(onOpen: open),
+                          ),
+                          Container(
+                              height: 0.5,
+                              margin: const EdgeInsets.symmetric(horizontal: 18),
+                              color: Colors.white.withValues(alpha: 0.1)),
+                          const Expanded(child: _TabGlyphs(compact: true)),
+                        ])
+                      : _PlayingDockContent(onOpen: open),
             ),
           ),
         ),
@@ -258,7 +316,8 @@ class _LumenDockState extends ConsumerState<LumenDock>
 }
 
 class _TabGlyphs extends StatelessWidget {
-  const _TabGlyphs();
+  const _TabGlyphs({this.compact = false});
+  final bool compact;
 
   static const _tabs = [
     ('/novels', Icons.auto_stories_outlined, Icons.auto_stories, 'Library'),
@@ -277,6 +336,7 @@ class _TabGlyphs extends StatelessWidget {
             icon: path.startsWith(t.$1) ? t.$3 : t.$2,
             label: t.$4,
             active: path.startsWith(t.$1),
+            compact: compact,
             onTap: () => LumenNav.go(t.$1),
           ),
       ],
@@ -290,10 +350,12 @@ class _Glyph extends ConsumerWidget {
     required this.label,
     required this.active,
     required this.onTap,
+    this.compact = false,
   });
   final IconData icon;
   final String label;
   final bool active;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -308,7 +370,7 @@ class _Glyph extends ConsumerWidget {
         onTap: onTap,
         radius: 28,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          padding: EdgeInsets.symmetric(horizontal: 22, vertical: compact ? 4 : 8),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -338,8 +400,7 @@ class _Glyph extends ConsumerWidget {
 }
 
 class _PlayingDockContent extends ConsumerWidget {
-  const _PlayingDockContent({required this.tabs, required this.onOpen});
-  final bool tabs;
+  const _PlayingDockContent({required this.onOpen});
   final VoidCallback onOpen;
 
   @override
@@ -404,33 +465,7 @@ class _PlayingDockContent extends ConsumerWidget {
             ),
           ),
         ),
-        if (tabs)
-          Builder(
-            builder: (btn) => IconButton(
-              tooltip: 'Go to',
-              icon: Icon(Icons.more_horiz, color: LumenColors.inkMid),
-              onPressed: () async {
-                final nav = LumenNav.navContext;
-                final box = btn.findRenderObject() as RenderBox?;
-                if (nav == null || box == null) return;
-                final r = box.localToGlobal(Offset.zero) & box.size;
-                final screen = MediaQuery.sizeOf(btn);
-                final p = await showMenu<String>(
-                  context: nav,
-                  position: RelativeRect.fromLTRB(r.left, r.top - 150,
-                      screen.width - r.right, screen.height - r.top),
-                  items: const [
-                    PopupMenuItem(value: '/novels', child: Text('Library')),
-                    PopupMenuItem(value: '/downloads', child: Text('Downloads')),
-                    PopupMenuItem(value: '/profile', child: Text('You')),
-                  ],
-                );
-                if (p != null) LumenNav.go(p);
-              },
-            ),
-          )
-        else
-          const SizedBox(width: 10),
+        const SizedBox(width: 12),
       ],
     );
   }
@@ -783,7 +818,7 @@ class _FullPlayer extends ConsumerWidget {
                     onTap: () {
                       onClose();
                       final nav = LumenNav.navContext;
-                      if (nav != null) showNowPlayingModal(nav);
+                      if (nav != null) showVoicesSheet(nav);
                     },
                   ),
                   _Chip(
