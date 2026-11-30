@@ -163,3 +163,9 @@ Append dated entries when making significant changes. Keep entries terse.
 - `audio_handler.dart`: `shouldAutoAdvance()` + `_loadedIndex = null` at `playParagraph` entry — fixes skipping two paragraphs (10 → 12) after a stale `completed` event.
 - Hindi narration: new `services/tts/hindi_voices.dart`; `AudioCacheManager` routes Devanagari paragraphs to the online engine with `hindiVoiceProvider`; `chapterTitleLine()` drops "Chapter N:" for Hindi titles; "Hindi voice" chips in the now-playing sheet; Hindi chapter downloads use the Hindi voice. Tests: `test/hindi_narration_test.dart`.
 - Content: Hindi Valmiki Ramayana uploaded (653 chapters). Its EPUB was produced from a broken-encoding PDF by `../AudioBookPython/tools/pdf_text_repair/`.
+
+## 2026-11-30 — Lumen phases 0–3 (branch design/lumen)
+- New `lib/lumen/`: tokens/springs, settings + tiers (auto Full/Lite/Still from frame timings and reduce motion), aura colours from `/cover?w=160`, aura + orb shaders (`shaders/`, each with a painted fallback), loudness envelope (MP3 frame global_gain / WAV RMS, no decoding), PlaybackPulse (30 fps only while playing and watched), Voice Orb gestures, dock → full-player morph (root OverlayPortal), library orbit/hero, chapter light timeline, reader focus field + word light, login intro, liquid fill, constellation, synthesized sounds, Lumen Lab (`/lumen-lab`, debug only).
+- Off by default: Profile → Appearance → "Lumen look (beta)". With it off, nothing in lib/lumen runs.
+- Handler gained read-only getters (`position`, `duration`, `currentAudioUri`); playback logic untouched.
+- New dep: sensors_plus (tilt). Tests: `test/lumen_test.dart`, `test/lumen_widgets_test.dart` (173 total).

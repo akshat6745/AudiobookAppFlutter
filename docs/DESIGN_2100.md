@@ -281,7 +281,14 @@ stays out of the default path.
 | **1 · Signature** (≈2 weeks) | Aura field, liquid-glass dock, Voice Orb with gestures and loudness envelope, dock → player morph | You can play, pause, scrub, change speed and open the player only through the orb and dock |
 | **2 · Screens** (≈2 weeks) | Library orbit + 3D hero, book page light timeline, reader focus field with word light, haptics | All current features still work; frame budget met on every screen |
 | **3 · Polish** (≈1 week) | Tilt, login sequence, downloads liquid fill, profile constellation, sound (off by default) | Accessibility pass: TalkBack, 200% text, reduce motion |
-| **4 · AI** | Insights pass + recap (free tier) → Ask the book (glossary + FTS) → character voices → soundscape | Runs at $0 on the free tier; paid switch only after the backlog/budget trigger in §7 |
+| **4 · AI** | Insights pass + recap (free tier) → Ask the book (glossary + FTS) → character voices → soundscape. Build plan: `AI_FEATURES_PLAN.md` | Runs at $0 on the free tier; paid switch only after the backlog/budget trigger in §7 |
+
+**Status (2026-11-30):** phases 0–3 are built behind the flag (`lib/lumen/`;
+Profile → Appearance → "Lumen look (beta)"; Lab in debug builds). Not yet
+measured on a phone. Deviations from this plan: glass is blur + rim (no
+refraction shader yet); fonts are the platform serif/sans (no bundled
+variable fonts); battery saver isn't read (the auto tier uses frame timings);
+the library's long-press stays "select to delete", so no 3D flip.
 
 Phases 1 and 2 swap in behind a feature flag, so Lamplight stays the default
 until Lumen meets the budget. Then Lumen becomes the default and Lamplight

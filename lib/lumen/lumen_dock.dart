@@ -35,8 +35,7 @@ class LumenDock extends ConsumerStatefulWidget {
 
 class _LumenDockState extends ConsumerState<LumenDock>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _morph = AnimationController(vsync: this)
-    ..addStatusListener(_onStatus);
+  late final AnimationController _morph;
   final _portal = OverlayPortalController();
   final _capsuleKey = GlobalKey();
   Rect _from = Rect.zero;
@@ -44,6 +43,12 @@ class _LumenDockState extends ConsumerState<LumenDock>
   static const height = 64.0;
 
   bool get _reduced => lumenTierOf(context, ref) == LumenTier.still;
+
+  @override
+  void initState() {
+    super.initState();
+    _morph = AnimationController(vsync: this)..addStatusListener(_onStatus);
+  }
 
   @override
   void dispose() {

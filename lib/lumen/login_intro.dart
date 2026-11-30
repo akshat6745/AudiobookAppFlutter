@@ -19,9 +19,15 @@ class LumenLoginIntro extends ConsumerStatefulWidget {
 
 class _LumenLoginIntroState extends ConsumerState<LumenLoginIntro>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1700));
+  late final AnimationController _c;
   bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1700));
+  }
 
   @override
   void dispose() {

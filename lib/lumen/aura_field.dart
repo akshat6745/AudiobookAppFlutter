@@ -29,7 +29,7 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
     with SingleTickerProviderStateMixin {
   static final _ripple = ValueNotifier<(Offset, DateTime)?>(null);
 
-  late final Ticker _ticker = createTicker(_tick);
+  late final Ticker _ticker;
   final _repaint = ValueNotifier<int>(0);
   final _clock = Stopwatch()..start();
   Duration _lastFrame = Duration.zero;
@@ -44,6 +44,7 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
   @override
   void initState() {
     super.initState();
+    _ticker = createTicker(_tick);
     LumenShaders.ensureLoaded().then((_) {
       if (mounted) _wake();
     });
