@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../lumen/disintegrate.dart';
 import '../lumen/lumen_fx.dart';
 import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
@@ -373,7 +374,9 @@ Future<void> showSavedPassagesSheet(
                       );
                     }
                     final passage = list[i - 1];
-                    return ListTile(
+                    return Disintegrate(
+                      id: 'passage:${passage.id}',
+                      child: ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         passage.text,
@@ -395,16 +398,21 @@ Future<void> showSavedPassagesSheet(
                       trailing: IconButton(
                         tooltip: 'Remove',
                         icon: const Icon(Icons.bookmark_remove_outlined),
-                        onPressed: () => ref
-                            .read(passagesProvider(novel.slug).notifier)
-                            .remove(passage.id)
-                            .catchError((Object _) {}),
+                        onPressed: () async {
+                          final notifier =
+                              ref.read(passagesProvider(novel.slug).notifier);
+                          final id = 'passage:${passage.id}';
+                          await Disintegrate.dissolve([id]);
+                          await notifier.remove(passage.id).catchError((Object _) {
+                            Disintegrate.restore([id]);
+                          });
+                        },
                       ),
                       onTap: () {
                         Navigator.of(sheetCtx).pop();
                         onOpen(passage);
                       },
-                    );
+                    ));
                   },
                 ),
         );

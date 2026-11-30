@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/disintegrate.dart';
+import '../lumen/liquid_reveal.dart';
 import '../lumen/lumen_library.dart';
 import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
@@ -89,6 +91,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     if (confirmed != true || !mounted) return;
 
     setState(() => _isDeleting = true);
+    await Disintegrate.dissolve(targets.map((n) => 'book:${n.slug}'));
     final failed = <Novel>[];
     final playingSlug = ref.read(audioStateProvider).novel?.slug;
     for (final novel in targets) {
@@ -101,6 +104,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     if (!mounted) return;
 
     final deleted = targets.where((n) => !failed.contains(n)).toList();
+    Disintegrate.restore(failed.map((n) => 'book:${n.slug}'));
     // Don't keep narrating a novel that no longer exists.
     if (deleted.any((n) => n.slug == playingSlug)) {
       await ref.read(playbackCoordinatorProvider).stop();
@@ -260,10 +264,20 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                         children: [
                           Text(_greeting(), style: AppText.overline),
                           const SizedBox(height: AppSpace.xs),
-                          Text('Library',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineMedium),
+                          if (ref.watch(lumenEnabledProvider))
+                            LiquidRevealText('Library',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium!
+                                    .copyWith(
+                                        fontSize: 44,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -1.2))
+                          else
+                            Text('Library',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium),
                         ],
                       ),
                     ),

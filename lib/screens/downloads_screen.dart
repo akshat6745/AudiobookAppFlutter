@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/disintegrate.dart';
 import '../lumen/liquid_fill.dart';
 import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
@@ -270,6 +271,8 @@ class _BookSection extends ConsumerWidget {
     );
     if (ok != true) return;
     final notifier = ref.read(downloadsProvider.notifier);
+    await Disintegrate.dissolve(
+        group.chapters.map((c) => 'dl:${c.downloadId}'));
     for (final c in group.chapters) {
       await notifier.deleteDownload(c.downloadId);
     }
@@ -294,7 +297,9 @@ class _ChapterRow extends ConsumerWidget {
         ready && item.totalFiles > 0 && item.completedFiles < item.totalFiles;
     final title = (item.chapterTitle ?? '').trim();
 
-    return ListTile(
+    return Disintegrate(
+      id: 'dl:${item.downloadId}',
+      child: ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: AppSpace.lg, right: 0),
       title: Text(
@@ -335,14 +340,16 @@ class _ChapterRow extends ConsumerWidget {
           IconButton(
             tooltip: 'Remove download',
             icon: const Icon(Icons.delete_outline, size: 20),
-            onPressed: () => ref
-                .read(downloadsProvider.notifier)
-                .deleteDownload(item.downloadId),
+            onPressed: () async {
+              final notifier = ref.read(downloadsProvider.notifier);
+              await Disintegrate.dissolve(['dl:${item.downloadId}']);
+              await notifier.deleteDownload(item.downloadId);
+            },
           ),
         ],
       ),
       onTap: ready ? () => _openReader(context) : null,
-    );
+    ));
   }
 
   Future<void> _openReader(BuildContext context) async {

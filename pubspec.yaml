@@ -75,3 +75,4 @@ flutter:
   shaders:
     - shaders/aura.frag
     - shaders/orb.frag
+    - shaders/genie.frag

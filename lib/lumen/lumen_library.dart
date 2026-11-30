@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -12,10 +13,13 @@ import '../providers/progress_providers.dart';
 import '../router.dart';
 import '../widgets/book_cover.dart';
 import 'aura_palette.dart';
+import 'disintegrate.dart';
+import 'flip_card.dart';
 import 'glass.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
+import 'press_tilt.dart';
 import 'voice_orb.dart';
 
 /// Library "orbit" (§4.1): the current book floats as a 3D hero above its
@@ -56,7 +60,8 @@ class LumenLibraryView extends ConsumerWidget {
       child: CustomScrollView(
         slivers: [
           if (r != null)
-            SliverToBoxAdapter(child: _Hero(novel: r.$1, position: r.$2)),
+            SliverToBoxAdapter(
+                child: _Hero(novel: r.$1, position: r.$2, onOpen: onOpen)),
           if (orbiting.length > 1 && !selecting) ...[
             SliverToBoxAdapter(
               child: Padding(
@@ -83,14 +88,16 @@ class LumenLibraryView extends ConsumerWidget {
                 childAspectRatio: 0.52,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, i) => _Tile(
+                (_, i) => Disintegrate(
+                  id: 'book:${books[i].slug}',
+                  child: PressTilt(child: _Tile(
                   novel: books[i],
                   lastChapter: progress[books[i].slug]?.chapter,
                   selecting: selecting,
                   selected: selected.contains(books[i].slug),
                   onTap: () => onOpen(books[i]),
                   onLongPress: onSelect(books[i]),
-                ),
+                ))),
                 childCount: books.length,
               ),
             ),
@@ -123,15 +130,21 @@ mixin _TiltUser<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 }
 
 class _Hero extends ConsumerStatefulWidget {
-  const _Hero({required this.novel, required this.position});
+  const _Hero(
+      {required this.novel, required this.position, required this.onOpen});
   final Novel novel;
   final ReadingPosition position;
+  final void Function(Novel) onOpen;
 
   @override
   ConsumerState<_Hero> createState() => _HeroState();
 }
 
 class _HeroState extends ConsumerState<_Hero> with _TiltUser {
+  bool _flipped = false;
+
+  void _flip() => setState(() => _flipped = !_flipped);
+
   Chapter get _chapter => Chapter(
         chapterNumber: widget.position.chapter,
         chapterTitle: 'Chapter ${widget.position.chapter}',
@@ -219,21 +232,82 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
                 ),
               );
             },
-            child: GestureDetector(
-              onTap: _openReader,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  boxShadow: [
-                    BoxShadow(
-                      color: aura.dominant.withValues(alpha: 0.35),
-                      blurRadius: 40,
-                      spreadRadius: 2,
-                      offset: const Offset(0, 18),
+            // Tap the cover: it turns over in 3D to show the book's back.
+            child: FlipCard(
+              flipped: _flipped,
+              front: Semantics(
+                button: true,
+                label: 'Show details',
+                child: GestureDetector(
+                  onTap: _flip,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(
+                          color: aura.dominant.withValues(alpha: 0.35),
+                          blurRadius: 40,
+                          spreadRadius: 2,
+                          offset: const Offset(0, 18),
+                        ),
+                      ],
                     ),
-                  ],
+                    child: BookCover(
+                        slug: novel.slug, title: novel.title, width: 150),
+                  ),
                 ),
-                child: BookCover(
-                    slug: novel.slug, title: novel.title, width: 150),
+              ),
+              back: GestureDetector(
+                onTap: _flip,
+                child: SizedBox(
+                  width: 150,
+                  height: 225,
+                  child: LumenGlass(
+                    radius: 8,
+                    tint: aura.dominant,
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(novel.author?.toUpperCase() ?? 'UNKNOWN AUTHOR',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: LumenText.label()),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Text(
+                            (novel.description?.trim().isNotEmpty ?? false)
+                                ? novel.description!.trim()
+                                : 'No description yet.',
+                            overflow: TextOverflow.fade,
+                            style: TextStyle(
+                                fontSize: 11,
+                                height: 1.4,
+                                color: LumenColors.inkMid),
+                          ),
+                        ),
+                        if (novel.chapterCount != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                                'CH ${widget.position.chapter} / ${novel.chapterCount}',
+                                style: LumenText.label(aura.dominant)),
+                          ),
+                        Row(children: [
+                          Expanded(
+                            child: _BackButton(
+                                label: 'Read', onTap: _openReader),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: _BackButton(
+                                label: 'Chapters',
+                                onTap: () => widget.onOpen(novel)),
+                          ),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -287,9 +361,20 @@ class _Orbit extends ConsumerStatefulWidget {
   ConsumerState<_Orbit> createState() => _OrbitState();
 }
 
-class _OrbitState extends ConsumerState<_Orbit> {
-  final _page = PageController(viewportFraction: 0.36);
+/// Cylinder carousel: covers stand on the rim of a rotating drum. Fling it
+/// and it spins with momentum, then snaps a cover to the front.
+class _OrbitState extends ConsumerState<_Orbit>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pos; // in items; wraps around
   StateController<String?>? _focus;
+  int _front = 0;
+  static const _itemPx = 95.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pos = AnimationController.unbounded(vsync: this)..addListener(_onMove);
+  }
 
   @override
   void didChangeDependencies() {
@@ -299,57 +384,108 @@ class _OrbitState extends ConsumerState<_Orbit> {
 
   @override
   void dispose() {
-    _page.dispose();
+    _pos.dispose();
     // Hand the light back to whatever is playing.
     final f = _focus;
     if (f != null) Future.microtask(() => f.state = null);
     super.dispose();
   }
 
+  int _wrap(int i) => i % widget.books.length;
+
+  void _onMove() {
+    final f = _wrap(_pos.value.round());
+    if (f == _front) return;
+    _front = f;
+    if (ref.read(lumenSettingsProvider).haptics) LumenHaptics.tick();
+    _focus?.state = widget.books[f].slug;
+  }
+
+  void _snapTo(double target, double velocity) {
+    _pos.animateWith(SpringSimulation(
+        LumenMotion.spring(LumenSpring.glide), _pos.value, target, velocity));
+  }
+
+  void _end(DragEndDetails d) {
+    final v = -d.velocity.pixelsPerSecond.dx / _itemPx;
+    // Momentum: coast as friction would, then land on the nearest cover.
+    final coast = _pos.value + v * 0.35;
+    _snapTo(coast.roundToDouble(), v);
+  }
+
+  void _tap(int i) {
+    final cur = _pos.value;
+    final n = widget.books.length;
+    // Shortest way round to book i.
+    var delta = (i - cur) % n;
+    if (delta > n / 2) delta -= n;
+    if (delta.abs() < 0.5) {
+      widget.onOpen(widget.books[i]);
+    } else {
+      _snapTo((cur + delta).roundToDouble(), 0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final reduced = lumenTierOf(context, ref) == LumenTier.still;
+    final n = widget.books.length;
     return SizedBox(
-      height: 190,
-      child: PageView.builder(
-        controller: _page,
-        itemCount: widget.books.length,
-        onPageChanged: (i) {
-          if (ref.read(lumenSettingsProvider).haptics) LumenHaptics.tick();
-          _focus?.state = widget.books[i].slug;
-        },
-        itemBuilder: (_, i) => AnimatedBuilder(
-          animation: _page,
-          builder: (_, child) {
-            final page = _page.hasClients && _page.position.haveDimensions
-                ? _page.page!
-                : 0.0;
-            final d = (i - page).clamp(-2.0, 2.0);
-            if (reduced) return child!;
-            return Opacity(
-              opacity: (1 - d.abs() * 0.35).clamp(0.3, 1.0),
-              child: Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, 0.0015)
-                  ..translateByDouble(0.0, d.abs() * 14, 0.0, 1.0)
-                  ..rotateY(-d * 0.55)
-                  ..scaleByDouble(1 - d.abs() * 0.14, 1 - d.abs() * 0.14, 1.0, 1.0),
-                child: child,
-              ),
-            );
-          },
-          child: GestureDetector(
-            onTap: () => widget.onOpen(widget.books[i]),
-            child: Center(
-              child: BookCover(
-                  slug: widget.books[i].slug,
-                  title: widget.books[i].title,
-                  width: 110),
-            ),
+      height: 210,
+      child: LayoutBuilder(builder: (context, box) {
+        final radius = box.maxWidth * 0.34;
+        final step = 2 * math.pi / math.max(n, 7);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => _pos.stop(),
+          onHorizontalDragUpdate: (d) =>
+              _pos.value -= d.delta.dx / _itemPx,
+          onHorizontalDragEnd: _end,
+          child: AnimatedBuilder(
+            animation: _pos,
+            builder: (context, _) {
+              final items = <(double, Widget)>[];
+              for (var i = 0; i < n; i++) {
+                var d = (i - _pos.value) % n;
+                if (d > n / 2) d -= n;
+                final theta = d * step;
+                final z = math.cos(theta);
+                if (z < -0.15) continue; // the far side of the drum
+                final x = math.sin(theta) * radius;
+                final depth = (z + 1) / 2; // 0 back .. 1 front
+                final cover = GestureDetector(
+                  onTap: () => _tap(i),
+                  child: BookCover(
+                      slug: widget.books[i].slug,
+                      title: widget.books[i].title,
+                      width: 108),
+                );
+                items.add((
+                  z,
+                  Center(
+                    child: reduced
+                        ? Transform.translate(offset: Offset(x, 0), child: cover)
+                        : Opacity(
+                            opacity: (0.25 + 0.75 * depth).clamp(0.0, 1.0),
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, 0.0016)
+                                ..translateByDouble(
+                                    x, 0, -(1 - z) * radius * 0.9, 1)
+                                ..rotateY(theta),
+                              child: cover,
+                            ),
+                          ),
+                  ),
+                ));
+              }
+              items.sort((a, b) => a.$1.compareTo(b.$1));
+              return Stack(children: [for (final it in items) it.$2]);
+            },
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 }
@@ -434,6 +570,36 @@ class _Tile extends ConsumerWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BackButton extends StatelessWidget {
+  const _BackButton({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(LumenRadius.pill),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+            color: Colors.white.withValues(alpha: 0.06),
+          ),
+          child: Text(label,
+              style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: LumenColors.ink)),
         ),
       ),
     );

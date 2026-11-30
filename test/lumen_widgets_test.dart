@@ -1,6 +1,12 @@
 import 'package:audiobook_app/lumen/aura_field.dart';
 import 'package:audiobook_app/lumen/constellation.dart';
+import 'package:audiobook_app/lumen/disintegrate.dart';
+import 'package:audiobook_app/lumen/flip_card.dart';
+import 'package:audiobook_app/lumen/fly_through.dart';
 import 'package:audiobook_app/lumen/glass.dart';
+import 'package:audiobook_app/lumen/hyperspace.dart';
+import 'package:audiobook_app/lumen/liquid_reveal.dart';
+import 'package:audiobook_app/lumen/press_tilt.dart';
 import 'package:audiobook_app/lumen/liquid_fill.dart';
 import 'package:audiobook_app/lumen/login_intro.dart';
 import 'package:audiobook_app/lumen/lumen_chapter_tile.dart';
@@ -24,6 +30,7 @@ Widget _app(Widget child, {LumenTierChoice tier = LumenTierChoice.full}) {
 }
 
 void main() {
+  _effectTests();
   for (final tier in LumenTierChoice.values) {
     testWidgets('Lumen surfaces build on ${tier.name}', (t) async {
       final semantics = t.ensureSemantics();
@@ -62,4 +69,81 @@ void main() {
       semantics.dispose();
     });
   }
+}
+
+void _effectTests() {
+  for (final tier in LumenTierChoice.values) {
+    testWidgets('Lumen effects run on ${tier.name}', (t) async {
+      var flipped = false;
+      late StateSetter set;
+      await t.pumpWidget(_app(
+        StatefulBuilder(builder: (context, setState) {
+          set = setState;
+          return ListView(children: [
+            const LiquidRevealText('Library', style: TextStyle(fontSize: 40)),
+            FlipCard(
+                flipped: flipped,
+                front: const Text('front'),
+                back: const Text('back')),
+            for (var i = 0; i < 30; i++)
+              FlyThrough(
+                child: PressTilt(
+                  child: Disintegrate(
+                    id: 'row$i',
+                    child: SizedBox(height: 60, child: Text('row $i')),
+                  ),
+                ),
+              ),
+          ]);
+        }),
+        tier: tier,
+      ));
+      await t.pump();
+      set(() => flipped = true);
+      await t.pump();
+      await t.pump(const Duration(seconds: 2));
+      expect(find.text('back'), findsOneWidget);
+      expect(find.text('front'), findsNothing);
+      await t.drag(find.byType(ListView), const Offset(0, -300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('row 8'));
+      await t.pump(const Duration(milliseconds: 400));
+      // Dust: toImage needs real async time, the animation fake time.
+      var done = false;
+      Disintegrate.dissolve(['row8']).then((_) => done = true);
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(done, isTrue);
+      expect(find.text('row 8', skipOffstage: false).hitTestable(), findsNothing);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('hyperspace transition pushes and pops', (t) async {
+    await t.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        theme: ThemeData(
+            pageTransitionsTheme: const PageTransitionsTheme(builders: {
+          TargetPlatform.android: HyperspacePageTransitionsBuilder(),
+        })),
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('page two')))),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(find.text('page two'), findsOneWidget);
+    Navigator.of(t.element(find.text('page two'))).pop();
+    await t.pumpAndSettle();
+    expect(find.text('go'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

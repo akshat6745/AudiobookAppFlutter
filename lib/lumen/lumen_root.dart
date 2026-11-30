@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/audio_providers.dart';
 import '../theme/app_theme.dart';
 import 'aura_field.dart';
+import 'hyperspace.dart';
+import 'liquid_reveal.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
@@ -34,7 +36,11 @@ class LumenRoot extends ConsumerWidget {
       color: LumenColors.base,
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (e) => LumenAuraField.ripple(e.position),
+        onPointerDown: (e) {
+          LumenAuraField.ripple(e.position);
+          lumenPointer.value = e.position;
+        },
+        onPointerMove: (e) => lumenPointer.value = e.position,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -73,9 +79,9 @@ ThemeData buildLumenTheme() {
       fillColor: Colors.white.withValues(alpha: 0.06),
     ),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      // A fade-through keeps the aura continuous between pages (the zoom
-      // transition would flash two transparent pages over each other).
-      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      // Hyperspace tunnel: pages fly in from depth (fades on Still).
+      TargetPlatform.android: HyperspacePageTransitionsBuilder(),
+      // iOS keeps its edge swipe-back.
       TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     }),
   );

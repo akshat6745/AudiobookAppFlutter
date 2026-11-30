@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -367,6 +368,56 @@ class _MorphLayer extends StatelessWidget {
           final t = progress.value;
           final rect = Rect.lerp(from, screen, t)!;
           final radius = (1 - t) * (from.height / 2) + t * 0;
+          final genie = _genieFilter(1 - t, from, screen.size);
+          if (genie != null) {
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    ignoring: t < 0.05,
+                    child: GestureDetector(
+                      onTap: onClose,
+                      child: ColoredBox(
+                          color: Colors.black.withValues(alpha: 0.55 * t)),
+                    ),
+                  ),
+                ),
+                // The capsule waits in the dock while the player pours in.
+                if (t < 0.2)
+                  Positioned.fromRect(
+                    rect: from,
+                    child: Opacity(
+                      opacity: (1 - t / 0.2).clamp(0.0, 1.0),
+                      child: LumenGlass(
+                        radius: from.height / 2,
+                        lite: lite,
+                        child: const Center(child: OrbVisual(size: 44)),
+                      ),
+                    ),
+                  ),
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: (t / 0.12).clamp(0.0, 1.0),
+                    child: ImageFiltered(
+                      imageFilter: genie,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(
+                              color: LumenColors.base.withValues(alpha: 0.93)),
+                          _FullPlayer(
+                            onClose: onClose,
+                            onDragUpdate: onDragUpdate,
+                            onDragEnd: onDragEnd,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
           return Stack(
             children: [
               // Scrim: the app recedes as the player arrives.
@@ -427,6 +478,25 @@ class _MorphLayer extends StatelessWidget {
       ),
     );
   }
+}
+
+ui.FragmentShader? _genieShader;
+
+/// Genie warp for the morph (p = 0 open, 1 in the dock), or null where
+/// shader filters aren't available (then the plain shape morph runs).
+ui.ImageFilter? _genieFilter(double p, Rect dock, Size screen) {
+  final program = LumenShaders.genie;
+  if (program == null || !ui.ImageFilter.isShaderFilterSupported) return null;
+  if (screen.isEmpty) return null;
+  final sh = _genieShader ??= program.fragmentShader();
+  // 0, 1: uSize (set by the engine).
+  sh
+    ..setFloat(2, p.clamp(0.0, 1.0))
+    ..setFloat(3, dock.left / screen.width)
+    ..setFloat(4, dock.top / screen.height)
+    ..setFloat(5, dock.right / screen.width)
+    ..setFloat(6, dock.bottom / screen.height);
+  return ui.ImageFilter.shader(sh);
 }
 
 /// Full player (§4.4): the spoken paragraph with word light, a huge orb with

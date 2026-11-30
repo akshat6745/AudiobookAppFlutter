@@ -16,6 +16,7 @@ import '../services/tts/wav_encoder.dart';
 class LumenShaders {
   static ui.FragmentProgram? aura;
   static ui.FragmentProgram? orb;
+  static ui.FragmentProgram? genie;
   static Future<void>? _loading;
 
   static Future<void> ensureLoaded() => _loading ??= _load();
@@ -32,6 +33,7 @@ class LumenShaders {
 
     aura = await one('shaders/aura.frag');
     orb = await one('shaders/orb.frag');
+    genie = await one('shaders/genie.frag');
   }
 }
 
