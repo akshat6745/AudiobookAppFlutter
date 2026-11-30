@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'aura_palette.dart';
+import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
 
@@ -25,8 +25,8 @@ class LiquidRevealText extends ConsumerStatefulWidget {
 }
 
 class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
+{
+  late final FramePacer _ticker;
   final _frame = ValueNotifier(0);
   final _drops = List.filled(3, const Offset(-200, -200));
   Duration _last = Duration.zero;
@@ -37,18 +37,18 @@ class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_tick)..start();
+    _ticker = FramePacer(_tick)..start();
     lumenPointer.addListener(_wake);
   }
 
   // Drifts for a while after the screen opens or a touch, then sleeps so an
   // idle screen draws nothing.
   void _wake() {
-    _awakeUntil = _last + const Duration(seconds: 8);
+    _awakeUntil = _last + const Duration(seconds: 4);
     if (!_ticker.isActive && !_still) _ticker.start();
   }
 
-  Duration _awakeUntil = const Duration(seconds: 8);
+  Duration _awakeUntil = const Duration(seconds: 4);
   bool _still = false;
 
   @override
@@ -60,7 +60,7 @@ class _LiquidRevealTextState extends ConsumerState<LiquidRevealText>
   }
 
   void _tick(Duration now) {
-    if (now < _last) _awakeUntil = now + const Duration(seconds: 8);
+    if (now < _last) _awakeUntil = now + const Duration(seconds: 4);
     final dt = ((now - _last).inMicroseconds / 1e6).clamp(0.0, 0.05);
     _last = now;
     if (now > _awakeUntil) {

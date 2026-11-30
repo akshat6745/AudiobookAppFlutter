@@ -534,14 +534,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   curve: Curves.easeOut,
                   margin: EdgeInsets.only(bottom: isTitle ? AppSpace.lg : 2),
                   decoration: BoxDecoration(
-                    boxShadow: isActive && aura != null
-                        ? [
-                            BoxShadow(
-                              color: aura.dominant.withValues(alpha: 0.16),
-                              blurRadius: 28,
-                            ),
-                          ]
-                        : null,
                     color: isActive
                         ? (aura?.dominant ?? AppColors.primary).withValues(
                             alpha: aura != null ? 0.08 : 0.10,

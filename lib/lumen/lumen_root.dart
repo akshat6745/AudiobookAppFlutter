@@ -11,6 +11,7 @@ import 'lumen_dock.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
+import 'playback_pulse.dart';
 
 /// Wraps the whole app when Lumen is on: black base, the aura field behind
 /// every screen, touch ripples, and the chapter-finished "bloom".
@@ -24,6 +25,11 @@ class LumenRoot extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(lumenEnabledProvider)) return child;
+    PlaybackPulse.fps = switch (lumenTierOf(context, ref)) {
+      LumenTier.full => 30,
+      LumenTier.lite => 15,
+      LumenTier.still => 0,
+    };
 
     // Chapter finished while narrating → bloom haptic + optional swell.
     ref.listen(audioStateProvider.select((s) => (s.novel?.slug, s.chapter?.chapterNumber)),
@@ -49,8 +55,19 @@ class LumenRoot extends ConsumerWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const LumenAuraField(),
-            child,
+            // Under a fully open player nothing shows: stop painting and
+            // animating the app (and the aura) until it starts closing.
+            ValueListenableBuilder<bool>(
+              valueListenable: lumenPlayerCovering,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [const LumenAuraField(), child],
+              ),
+              builder: (_, covered, app) => Offstage(
+                offstage: covered,
+                child: TickerMode(enabled: !covered, child: app!),
+              ),
+            ),
             if (router != null) LumenDockHost(router: router!),
           ],
         ),

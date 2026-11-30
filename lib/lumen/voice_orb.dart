@@ -56,7 +56,7 @@ class _OrbVisualState extends ConsumerState<OrbVisual> {
             painter: _ParticleOrbPainter(
               repaint: source,
               aura: aura,
-              count: widget.size >= 80 ? 460 : 150,
+              count: widget.size >= 80 ? 320 : 120,
               frame: () {
                 final p = widget.preview?.value;
                 final playing = p?.$1 ?? pulse.playing;
@@ -192,8 +192,11 @@ class _OrbPainter extends CustomPainter {
 /// Every gesture has a semantics action (TalkBack) and a visible button in
 /// the full player.
 class VoiceOrb extends ConsumerStatefulWidget {
-  const VoiceOrb({super.key, required this.size});
+  const VoiceOrb({super.key, required this.size, this.onSwipeDown});
   final double size;
+
+  /// A clear downward swipe on the centre (e.g. close the player).
+  final VoidCallback? onSwipeDown;
 
   @override
   ConsumerState<VoiceOrb> createState() => _VoiceOrbState();
@@ -293,7 +296,12 @@ class _VoiceOrbState extends ConsumerState<VoiceOrb> {
         _scrubIndex = null;
       case _Drag.swipe:
         final vx = d.velocity.pixelsPerSecond.dx;
-        if (_swipe.dx.abs() > 40 || vx.abs() > 600) {
+        final vy = d.velocity.pixelsPerSecond.dy;
+        final sideways = _swipe.dx.abs() > 1.5 * _swipe.dy.abs();
+        final down = _swipe.dy > 50 && _swipe.dy > 1.5 * _swipe.dx.abs();
+        if (down || (!sideways && vy > 900)) {
+          widget.onSwipeDown?.call();
+        } else if (sideways && (_swipe.dx.abs() > 40 || vx.abs() > 600)) {
           final next = (_swipe.dx + vx * 0.05) < 0;
           if (_haptics) LumenHaptics.tick();
           next ? coord.playNext() : coord.playPrevious();
@@ -319,7 +327,7 @@ class _VoiceOrbState extends ConsumerState<VoiceOrb> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(audioStateProvider);
-    final sleep = ref.watch(sleepTimerProvider);
+    final sleepOn = ref.watch(sleepTimerProvider.select((t) => t.isActive));
     final coord = ref.read(playbackCoordinatorProvider);
     final total = state.content.length;
     final idx = _scrubIndex ?? state.currentIndex ?? 0;
@@ -366,7 +374,7 @@ class _VoiceOrbState extends ConsumerState<VoiceOrb> {
                   progress: progress,
                   color: aura.dominant,
                   scrubbing: _scrubIndex != null,
-                  sleep: sleep.isActive,
+                  sleep: sleepOn,
                 ),
               ),
               OrbVisual(size: widget.size * 0.84),
@@ -508,7 +516,7 @@ class _ParticleOrbPainter extends CustomPainter {
   static const _stride = 6;
   static final _clouds = <int, Float32List>{};
   static final _bufs = <int, List<Float32List>>{};
-  static const _sparks = 26;
+  static const _sparks = 18;
 
   static Float32List _cloud(int n) => _clouds.putIfAbsent(n, () {
         final out = Float32List(n * _stride);

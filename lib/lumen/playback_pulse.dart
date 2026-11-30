@@ -2,23 +2,35 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/audio_providers.dart';
 
 import '../services/audio_handler.dart';
+import 'lumen_fx.dart';
 import 'loudness_envelope.dart';
 
-/// One per-frame source of playback visuals: position, duration, smoothed
-/// loudness. Ticks (~30 fps) only while narration plays AND something is
-/// listening, so an idle app does no work (principle 4). Read-only: it never
-/// touches playback.
+/// One source of playback visuals: position, duration, smoothed loudness.
+/// Ticks on a timer at [fps] (set from the quality tier) only while
+/// narration plays, something is listening and the app is in the
+/// foreground, so an idle or backgrounded app does no work. Each tick asks
+/// for exactly one frame (a per-vsync frame callback would redraw the whole
+/// screen at the display's 90-120 Hz). Read-only: it never touches playback.
 class PlaybackPulse extends ChangeNotifier {
   PlaybackPulse(this._handler) {
     _sub = _handler.playbackState.listen(_onState);
+    _life = AppLifecycleListener(
+      onResume: _schedule,
+      onHide: _stop,
+      onPause: _stop,
+    );
   }
+
+  /// Visual update rate: 30 on Full, 15 on Lite, 0 (no animation) on Still.
+  static int fps = 30;
+
+  late final AppLifecycleListener _life;
 
   final AudiobookHandler _handler;
   late final StreamSubscription<PlaybackState> _sub;
@@ -38,8 +50,29 @@ class PlaybackPulse extends ChangeNotifier {
     return (position.inMilliseconds / d).clamp(0.0, 1.0);
   }
 
-  bool _scheduled = false;
-  Duration _lastTick = Duration.zero;
+  late final FramePacer _pacer = FramePacer((_) => _tick());
+
+  bool get _live => playing || loading || level > 0.01;
+
+  void _schedule() {
+    final f = fps;
+    if (f <= 0 || !hasListeners || !_live) return _stop();
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return _stop();
+    _pacer
+      ..fps = f
+      ..start();
+  }
+
+  void _stop() => _pacer.stop();
+
+  void _tick() {
+    if (!hasListeners || fps <= 0) return _stop();
+    _pacer.fps = fps;
+    _sample(paused: !playing);
+    notifyListeners();
+    if (!_live) _stop();
+  }
 
   void _onState(PlaybackState ps) {
     final wasLive = playing || loading;
@@ -60,24 +93,6 @@ class PlaybackPulse extends ChangeNotifier {
     if (playing || loading || level > 0.01) _schedule();
   }
 
-  void _schedule() {
-    if (_scheduled || !hasListeners) return;
-    _scheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback(_onFrame);
-  }
-
-  void _onFrame(Duration ts) {
-    _scheduled = false;
-    if (!hasListeners) return;
-    // 30 fps is plenty for ambient light.
-    if (ts - _lastTick >= const Duration(milliseconds: 32)) {
-      _lastTick = ts;
-      _sample(paused: !playing);
-      notifyListeners();
-    }
-    if (playing || loading || level > 0.01) _schedule();
-  }
-
   void _sample({required bool paused}) {
     position = _handler.position;
     duration = _handler.duration;
@@ -91,7 +106,15 @@ class PlaybackPulse extends ChangeNotifier {
   }
 
   @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) _stop();
+  }
+
+  @override
   void dispose() {
+    _stop();
+    _life.dispose();
     _sub.cancel();
     super.dispose();
   }

@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/audio_providers.dart';
@@ -25,14 +24,12 @@ class LumenAuraField extends ConsumerStatefulWidget {
   ConsumerState<LumenAuraField> createState() => _AuraFieldState();
 }
 
-class _AuraFieldState extends ConsumerState<LumenAuraField>
-    with SingleTickerProviderStateMixin {
+class _AuraFieldState extends ConsumerState<LumenAuraField> {
   static final _ripple = ValueNotifier<(Offset, DateTime)?>(null);
 
-  late final Ticker _ticker;
+  late final FramePacer _ticker;
   final _repaint = ValueNotifier<int>(0);
   final _clock = Stopwatch()..start();
-  Duration _lastFrame = Duration.zero;
   DateTime _lastActivity = DateTime.now();
 
   AuraColors _from = AuraColors.fallback;
@@ -44,7 +41,7 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_tick);
+    _ticker = FramePacer(_tick, fps: 30);
     LumenShaders.ensureLoaded().then((_) {
       if (mounted) _wake();
     });
@@ -82,8 +79,6 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
   }
 
   void _tick(Duration elapsed) {
-    if (elapsed - _lastFrame < const Duration(milliseconds: 33)) return;
-    _lastFrame = elapsed;
     final playing = ref.read(audioStateProvider).isPlaying;
     _energy += ((playing ? 1.0 : 0.0) - _energy) * 0.05;
     _repaint.value++;
@@ -93,7 +88,6 @@ class _AuraFieldState extends ConsumerState<LumenAuraField>
     final settled = (_energy - (playing ? 1.0 : 0.0)).abs() < 0.02;
     if (settled && colorDone && idleFor > const Duration(seconds: 4)) {
       _ticker.stop();
-      _lastFrame = Duration.zero;
     }
   }
 

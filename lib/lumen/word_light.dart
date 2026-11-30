@@ -77,18 +77,15 @@ class _WordLightTextState extends ConsumerState<WordLightText> {
       TextSpan(children: [
         TextSpan(
           text: widget.text.substring(0, lit),
+          // Colour only: a blurred text shadow would be re-rendered for
+          // every glyph on every frame.
           style: TextStyle(
-            color: LumenColors.ink,
-            shadows: [
-              Shadow(
-                  blurRadius: 14,
-                  color: aura.dominant.withValues(alpha: 0.55)),
-            ],
+            color: Color.lerp(LumenColors.ink, aura.dominant, 0.18),
           ),
         ),
         TextSpan(
           text: widget.text.substring(lit),
-          style: TextStyle(color: LumenColors.ink.withValues(alpha: 0.72)),
+          style: TextStyle(color: LumenColors.ink.withValues(alpha: 0.5)),
         ),
       ]),
       style: widget.style,

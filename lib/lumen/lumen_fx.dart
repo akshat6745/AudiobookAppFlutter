@@ -16,7 +16,6 @@ import '../services/tts/wav_encoder.dart';
 class LumenShaders {
   static ui.FragmentProgram? aura;
   static ui.FragmentProgram? orb;
-  static ui.FragmentProgram? genie;
   static Future<void>? _loading;
 
   static Future<void> ensureLoaded() => _loading ??= _load();
@@ -33,7 +32,53 @@ class LumenShaders {
 
     aura = await one('shaders/aura.frag');
     orb = await one('shaders/orb.frag');
-    genie = await one('shaders/genie.frag');
+  }
+}
+
+/// The one animation clock for every Lumen effect. Effects that run at the
+/// same time share its ticks, so the app draws at most 30 frames a second
+/// in total (separate timers, or Tickers at the display's 90-120 Hz, would
+/// each add their own frames). [fps] below 30 skips ticks (15 = every 2nd).
+class FramePacer {
+  FramePacer(this.onTick, {this.fps = 30});
+  final void Function(Duration elapsed) onTick;
+  int fps;
+
+  static const _rate = 30;
+  static final _active = <FramePacer>{};
+  static Timer? _timer;
+  static int _count = 0;
+  static final _clock = Stopwatch()..start();
+
+  Duration _start = Duration.zero;
+
+  bool get isActive => _active.contains(this);
+
+  void start() {
+    if (!_active.add(this)) return;
+    _start = _clock.elapsed;
+    _timer ??= Timer.periodic(
+        const Duration(milliseconds: 1000 ~/ _rate), (_) => _beat());
+  }
+
+  void stop() {
+    _active.remove(this);
+    if (_active.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  void dispose() => stop();
+
+  static void _beat() {
+    _count++;
+    final now = _clock.elapsed;
+    for (final p in List.of(_active)) {
+      if (!_active.contains(p)) continue;
+      final every = p.fps >= _rate ? 1 : (_rate / p.fps.clamp(1, _rate)).round();
+      if (_count % every == 0) p.onTick(now - p._start);
+    }
   }
 }
 
@@ -110,9 +155,17 @@ class LumenTilt {
   static final ValueNotifier<Offset> value = ValueNotifier(Offset.zero);
   static StreamSubscription<AccelerometerEvent>? _sub;
   static int _users = 0;
+  static Offset _raw = Offset.zero;
+  // Smoothing runs on the shared clock (15/s), so tilt never adds frames of
+  // its own; a still phone changes nothing and draws nothing.
+  static final _pacer = FramePacer((_) {
+    final next = Offset.lerp(value.value, _raw, 0.35)!;
+    if ((next - value.value).distance > 0.004) value.value = next;
+  }, fps: 15);
 
   static void acquire() {
     if (_users++ > 0) return;
+    _pacer.start();
     try {
       // 20 Hz is plenty for a smoothed parallax and a quarter of the
       // sensor wakeups of the UI rate.
@@ -124,15 +177,14 @@ class LumenTilt {
           (-e.x / 9.8).clamp(-1.0, 1.0),
           ((e.z / 9.8) - 0.35).clamp(-1.0, 1.0),
         );
-        final next = Offset.lerp(value.value, target, 0.3)!;
-        // Skip imperceptible changes so listeners don't rebuild for noise.
-        if ((next - value.value).distance > 0.004) value.value = next;
+        _raw = target;
       }, onError: (_) {});
     } catch (_) {}
   }
 
   static void release() {
     if (--_users > 0) return;
+    _pacer.stop();
     _users = 0;
     _sub?.cancel();
     _sub = null;

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +29,9 @@ class LumenNav {
   static void go(String p) => router?.go(p);
   static BuildContext? get navContext => rootNavigatorKey.currentContext;
 }
+
+/// True while the full player covers the whole screen.
+final lumenPlayerCovering = ValueNotifier(false);
 
 /// Counts sheets, dialogs and menus on the app navigator: the dock steps
 /// aside while one is open (it lives above the navigator, so it would
@@ -87,6 +89,7 @@ class _LumenDockHostState extends State<LumenDockHost> {
             maintainState: true,
             maintainAnimation: true,
             child: LumenDock(
+                path: path,
                 tabs: LumenNav.tabPaths.any((t) => path.startsWith(t))),
           ),
         );
@@ -121,18 +124,28 @@ class _LumenDockHostState extends State<LumenDockHost> {
 /// and a live orb, and the tabs fold into "⋯". Drag it up and it morphs, as
 /// one shape, into the full player (§4.4); it can stop anywhere mid-way.
 class LumenDock extends ConsumerStatefulWidget {
-  const LumenDock({super.key, this.tabs = false});
+  const LumenDock({super.key, this.tabs = false, this.path = ''});
 
   /// Shell tabs (Library / Downloads / You). False on pushed routes.
   final bool tabs;
+
+  /// Current location, so the tab highlight follows navigation.
+  final String path;
 
   @override
   ConsumerState<LumenDock> createState() => _LumenDockState();
 }
 
 class _LumenDockState extends ConsumerState<LumenDock>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _morph;
+
+  // Swipe-to-dismiss: the bar follows the finger sideways or down; let go
+  // far enough (or flick) and it slides away and playback stops.
+  final _slide = ValueNotifier(Offset.zero);
+  late final AnimationController _slideAnim = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 200));
+  bool _downDrag = false;
   final _portal = OverlayPortalController();
   final _capsuleKey = GlobalKey();
   Rect _from = Rect.zero;
@@ -140,12 +153,20 @@ class _LumenDockState extends ConsumerState<LumenDock>
   static const height = 64.0;
   static const _tabRow = 46.0;
 
-  bool get _reduced => lumenTierOf(context, ref) == LumenTier.still;
+  LumenTier _tier = LumenTier.full;
+  bool get _reduced => _tier == LumenTier.still;
 
   @override
   void initState() {
     super.initState();
-    _morph = AnimationController(vsync: this)..addStatusListener(_onStatus);
+    _morph = AnimationController(vsync: this)
+      ..addStatusListener(_onStatus)
+      ..addListener(() {
+        final covered = _portal.isShowing && _morph.value >= 0.999;
+        if (lumenPlayerCovering.value != covered) {
+          lumenPlayerCovering.value = covered;
+        }
+      });
     final root = LumenNav.router?.backButtonDispatcher;
     if (root != null) {
       _back = root.createChildBackButtonDispatcher()..addCallback(_onBack);
@@ -174,12 +195,15 @@ class _LumenDockState extends ConsumerState<LumenDock>
 
   @override
   void dispose() {
+    lumenPlayerCovering.value = false;
     final back = _back;
     if (back != null) {
       back.removeCallback(_onBack);
       LumenNav.router?.backButtonDispatcher.forget(back);
     }
     _morph.dispose();
+    _slideAnim.dispose();
+    _slide.dispose();
     super.dispose();
   }
 
@@ -212,14 +236,70 @@ class _LumenDockState extends ConsumerState<LumenDock>
   double get _travel =>
       (_from.top > 0 ? _from.top : MediaQuery.sizeOf(context).height * 0.8);
 
+  Future<void> _slideTo(Offset to, {required bool dismiss}) async {
+    final from = _slide.value;
+    void step() => _slide.value = Offset.lerp(from, to,
+        (dismiss ? Curves.easeIn : Curves.easeOutBack).transform(_slideAnim.value))!;
+    _slideAnim
+      ..reset()
+      ..addListener(step);
+    await _slideAnim.forward();
+    _slideAnim.removeListener(step);
+    if (!dismiss || !mounted) return;
+    if (ref.read(lumenSettingsProvider).haptics) LumenHaptics.land();
+    await ref.read(playbackCoordinatorProvider).stop();
+    if (mounted) _slide.value = Offset.zero;
+  }
+
+  void _hDragUpdate(DragUpdateDetails d) =>
+      _slide.value += Offset(d.delta.dx, 0);
+
+  void _hDragEnd(DragEndDetails d) {
+    final w = MediaQuery.sizeOf(context).width;
+    final x = _slide.value.dx;
+    final vx = d.velocity.pixelsPerSecond.dx;
+    if (x.abs() > w * 0.3 || vx.abs() > 800) {
+      final dir = (x.abs() > 1 ? x : vx).sign;
+      _slideTo(Offset(dir * w * 1.1, 0), dismiss: true);
+    } else {
+      _slideTo(Offset.zero, dismiss: false);
+    }
+  }
+
+  double? _dragFrom; // morph value when the current drag began
+
   void _dragUpdate(DragUpdateDetails d) {
+    // Pulling the closed bar down dismisses it instead of opening.
+    if (!_portal.isShowing && (_downDrag || d.delta.dy > 0)) {
+      _downDrag = true;
+      _slide.value = Offset(0, (_slide.value.dy + d.delta.dy).clamp(0.0, 400.0));
+      return;
+    }
     _begin();
+    _dragFrom ??= _morph.value;
+    _morph.stop();
     _morph.value = (_morph.value - d.delta.dy / _travel).clamp(0.0, 1.0);
   }
 
   void _dragEnd(DragEndDetails d) {
     final vy = d.velocity.pixelsPerSecond.dy;
-    final open = vy < -300 || (vy.abs() <= 300 && _morph.value > 0.35);
+    if (_downDrag) {
+      _downDrag = false;
+      final out = _slide.value.dy > 45 || vy > 600;
+      _slideTo(out ? const Offset(0, 220) : Offset.zero, dismiss: out);
+      return;
+    }
+    final from = _dragFrom ?? _morph.value;
+    _dragFrom = null;
+    final bool open;
+    if (from > 0.5) {
+      // Closing gesture: a short pull or any downward flick closes.
+      open = !(vy > 250 || _morph.value < 0.85);
+    } else {
+      // Opening gesture: a short lift or any upward flick opens.
+      open = vy < -250 || _morph.value > 0.15;
+    }
+    if (!open) _captureRect();
     LumenMotion.run(_morph, open ? 1 : 0, LumenSpring.morph,
         velocity: -vy / _travel, reduced: _reduced);
   }
@@ -229,8 +309,12 @@ class _LumenDockState extends ConsumerState<LumenDock>
     LumenMotion.run(_morph, 1, LumenSpring.morph, reduced: _reduced);
   }
 
-  void close() =>
-      LumenMotion.run(_morph, 0, LumenSpring.morph, reduced: _reduced);
+  void close() {
+    // The dock may have changed shape since opening (one row / two rows).
+    _captureRect();
+    lumenPlayerCovering.value = false;
+    LumenMotion.run(_morph, 0, LumenSpring.morph, reduced: _reduced);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -240,17 +324,26 @@ class _LumenDockState extends ConsumerState<LumenDock>
     // paragraphs and chapters instead of collapsing and re-expanding.
     final playing = ref.watch(audioStateProvider.select((s) => s.novel != null));
     if (!playing && !widget.tabs) return const SizedBox.shrink();
-    final lite = lumenTierOf(context, ref) != LumenTier.full;
+    _tier = lumenTierOf(context, ref);
+    final lite = _tier != LumenTier.full;
     final aura = ref.watch(currentAuraProvider);
     final twoTier = playing && widget.tabs;
 
+    final w = MediaQuery.sizeOf(context).width;
     final capsule = AnimatedBuilder(
-      animation: _morph,
-      builder: (context, child) => Opacity(
-        // The overlay draws the shape while it's morphing.
-        opacity: _portal.isShowing ? 0 : 1,
-        child: child,
-      ),
+      animation: Listenable.merge([_morph, _slide]),
+      builder: (context, child) {
+        final o = _slide.value;
+        final fade = (1 - o.dx.abs() / w - o.dy / 220).clamp(0.0, 1.0);
+        return Transform.translate(
+          offset: o,
+          child: Opacity(
+            // The overlay draws the player while it's open.
+            opacity: _portal.isShowing ? 0 : fade,
+            child: child,
+          ),
+        );
+      },
       child: AnimatedSize(
         duration: const Duration(milliseconds: 320),
         curve: Curves.easeOutCubic,
@@ -266,7 +359,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.3,
               child: !playing
-                  ? const _TabGlyphs()
+                  ? _TabGlyphs(path: widget.path)
                   : twoTier
                       // Playing on a tab: the player on top, the tabs
                       // underneath, so switching tabs is still one tap.
@@ -279,7 +372,8 @@ class _LumenDockState extends ConsumerState<LumenDock>
                               height: 0.5,
                               margin: const EdgeInsets.symmetric(horizontal: 18),
                               color: Colors.white.withValues(alpha: 0.1)),
-                          const Expanded(child: _TabGlyphs(compact: true)),
+                          Expanded(
+                              child: _TabGlyphs(path: widget.path, compact: true)),
                         ])
                       : _PlayingDockContent(onOpen: open),
             ),
@@ -296,18 +390,27 @@ class _LumenDockState extends ConsumerState<LumenDock>
         from: _from,
         lite: lite,
         onClose: close,
-        onDragUpdate: (d) => _morph.value =
-            (_morph.value - d.delta.dy / _travel).clamp(0.0, 1.0),
+        onStop: () {
+          close();
+          ref.read(playbackCoordinatorProvider).stop();
+        },
+        onDragUpdate: _dragUpdate,
         onDragEnd: _dragEnd,
       ),
       child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: GestureDetector(
-            onVerticalDragUpdate: playing ? _dragUpdate : null,
-            onVerticalDragEnd: playing ? _dragEnd : null,
-            child: capsule,
+          child: Semantics(
+            // Gesture alternatives: the full player's ✕ stops and closes.
+            hint: playing ? 'Swipe sideways or down to stop playback' : null,
+            child: GestureDetector(
+              onVerticalDragUpdate: playing ? _dragUpdate : null,
+              onVerticalDragEnd: playing ? _dragEnd : null,
+              onHorizontalDragUpdate: playing ? _hDragUpdate : null,
+              onHorizontalDragEnd: playing ? _hDragEnd : null,
+              child: capsule,
+            ),
           ),
         ),
       ),
@@ -316,7 +419,8 @@ class _LumenDockState extends ConsumerState<LumenDock>
 }
 
 class _TabGlyphs extends StatelessWidget {
-  const _TabGlyphs({this.compact = false});
+  const _TabGlyphs({required this.path, this.compact = false});
+  final String path;
   final bool compact;
 
   static const _tabs = [
@@ -327,7 +431,6 @@ class _TabGlyphs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = LumenNav.path;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
@@ -478,6 +581,7 @@ class _MorphLayer extends StatelessWidget {
     required this.from,
     required this.lite,
     required this.onClose,
+    required this.onStop,
     required this.onDragUpdate,
     required this.onDragEnd,
   });
@@ -486,154 +590,70 @@ class _MorphLayer extends StatelessWidget {
   final Rect from;
   final bool lite;
   final VoidCallback onClose;
+  final VoidCallback onStop;
   final GestureDragUpdateCallback onDragUpdate;
   final GestureDragEndCallback onDragEnd;
 
   @override
   Widget build(BuildContext context) {
-    final screen = Offset.zero & MediaQuery.sizeOf(context);
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: progress,
-        builder: (context, _) {
-          final t = progress.value;
-          final rect = Rect.lerp(from, screen, t)!;
-          final radius = (1 - t) * (from.height / 2) + t * 0;
-          final genie = _genieFilter(1 - t, from, screen.size);
-          if (genie != null) {
-            final player = Stack(
-              fit: StackFit.expand,
-              children: [
-                ColoredBox(color: LumenColors.base.withValues(alpha: 0.93)),
-                _FullPlayer(
-                  onClose: onClose,
-                  onDragUpdate: onDragUpdate,
-                  onDragEnd: onDragEnd,
-                ),
-              ],
-            );
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: IgnorePointer(
-                    ignoring: t < 0.05,
-                    child: GestureDetector(
-                      onTap: onClose,
-                      child: ColoredBox(
-                          color: Colors.black.withValues(alpha: 0.55 * t)),
-                    ),
-                  ),
-                ),
-                // The capsule waits in the dock while the player pours in.
-                if (t < 0.2)
-                  Positioned.fromRect(
-                    rect: from,
-                    child: Opacity(
-                      opacity: (1 - t / 0.2).clamp(0.0, 1.0),
-                      child: LumenGlass(
-                        radius: from.height / 2,
-                        lite: lite,
-                        child: const Center(child: OrbVisual(size: 44)),
-                      ),
-                    ),
-                  ),
-                Positioned.fill(
-                  // An almost-closed (near invisible) player must not
-                  // swallow taps meant for the page underneath.
-                  child: IgnorePointer(
-                    ignoring: t < 0.3,
-                    child: Opacity(
-                    opacity: (t / 0.12).clamp(0.0, 1.0),
-                    // Filter only while morphing: the open player draws
-                    // directly, with no offscreen pass per frame.
-                    child: ImageFiltered(
-                        enabled: t < 0.999, imageFilter: genie, child: player),
-                  ),
-                  ),
-                ),
-              ],
-            );
-          }
-          return Stack(
-            children: [
-              // Scrim: the app recedes as the player arrives.
-              Positioned.fill(
-                child: IgnorePointer(
-                  ignoring: t < 0.05,
-                  child: GestureDetector(
-                    onTap: onClose,
-                    child: ColoredBox(
-                        color: Colors.black.withValues(alpha: 0.55 * t)),
-                  ),
-                ),
-              ),
-              Positioned.fromRect(
-                rect: rect,
-                child: ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(radius),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ColoredBox(
-                          color: LumenColors.base
-                              .withValues(alpha: lite ? 0.94 : 0.7 + 0.25 * t)),
-                      if (t < 0.6)
-                        LumenGlass(
-                          radius: radius,
-                          lite: lite,
-                          strength: 1 - t * 0.6,
-                          child: const SizedBox.expand(),
-                        ),
-                      if (t < 0.4)
-                        Opacity(
-                          opacity: (1 - t / 0.4).clamp(0.0, 1.0),
-                          child: const Center(child: OrbVisual(size: 44)),
-                        ),
-                      if (t > 0.35)
-                        Opacity(
-                          opacity: ((t - 0.35) / 0.65).clamp(0.0, 1.0),
-                          child: OverflowBox(
-                            alignment: Alignment.bottomCenter,
-                            minWidth: screen.width,
-                            maxWidth: screen.width,
-                            minHeight: screen.height,
-                            maxHeight: screen.height,
-                            child: _FullPlayer(
-                              onClose: onClose,
-                              onDragUpdate: onDragUpdate,
-                              onDragEnd: onDragEnd,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+    final screen = MediaQuery.sizeOf(context);
+    // The player as one opaque layer, built once; the animation only moves
+    // it (a transform), so opening and closing cost almost nothing.
+    final player = RepaintBoundary(
+      child: ColoredBox(
+        color: const Color(0xFF060608),
+        child: _FullPlayer(
+          onClose: onClose,
+          onStop: onStop,
+          onDragUpdate: onDragUpdate,
+          onDragEnd: onDragEnd,
+        ),
       ),
     );
+    return AnimatedBuilder(
+      animation: progress,
+      child: player,
+      builder: (context, child) {
+        final t = progress.value.clamp(0.0, 1.0);
+        // Rises from the dock: starts with its top at the dock's top.
+        final travel = (from.top > 0 ? from.top : screen.height * 0.85);
+        final dy = (1 - t) * travel;
+        final radius = 28.0 * (1 - t);
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: t < 0.05,
+                child: GestureDetector(
+                  onTap: onClose,
+                  child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.5 * t)),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                // An almost-closed player must not swallow taps meant for
+                // the page underneath.
+                ignoring: t < 0.3,
+                child: Transform.translate(
+                  offset: Offset(0, dy),
+                  child: Opacity(
+                    opacity: (t / 0.15).clamp(0.0, 1.0),
+                    child: ClipRRect(
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(radius)),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
-}
-
-ui.FragmentShader? _genieShader;
-
-/// Genie warp for the morph (p = 0 open, 1 in the dock), or null where
-/// shader filters aren't available (then the plain shape morph runs).
-ui.ImageFilter? _genieFilter(double p, Rect dock, Size screen) {
-  final program = LumenShaders.genie;
-  if (program == null || !ui.ImageFilter.isShaderFilterSupported) return null;
-  if (screen.isEmpty) return null;
-  final sh = _genieShader ??= program.fragmentShader();
-  // 0, 1: uSize (set by the engine).
-  sh
-    ..setFloat(2, p.clamp(0.0, 1.0))
-    ..setFloat(3, dock.left / screen.width)
-    ..setFloat(4, dock.top / screen.height)
-    ..setFloat(5, dock.right / screen.width)
-    ..setFloat(6, dock.bottom / screen.height);
-  return ui.ImageFilter.shader(sh);
 }
 
 /// Full player (§4.4): the spoken paragraph with word light, a huge orb with
@@ -642,10 +662,12 @@ ui.ImageFilter? _genieFilter(double p, Rect dock, Size screen) {
 class _FullPlayer extends ConsumerWidget {
   const _FullPlayer({
     required this.onClose,
+    required this.onStop,
     required this.onDragUpdate,
     required this.onDragEnd,
   });
   final VoidCallback onClose;
+  final VoidCallback onStop;
   final GestureDragUpdateCallback onDragUpdate;
   final GestureDragEndCallback onDragEnd;
 
@@ -654,10 +676,11 @@ class _FullPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(audioStateProvider);
-    final sleep = ref.watch(sleepTimerProvider);
     final coord = ref.read(playbackCoordinatorProvider);
     final aura = ref.watch(currentAuraProvider);
-    final lite = lumenTierOf(context, ref) != LumenTier.full;
+    // The player sits on a solid background: blurring behind its chips
+    // would cost a backdrop pass per chip per frame for no visible change.
+    const lite = true;
     final idx = s.currentIndex;
     final text = idx != null && idx < s.content.length ? s.content[idx] : '';
     final size = MediaQuery.sizeOf(context);
@@ -715,7 +738,11 @@ class _FullPlayer extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 48),
+                        IconButton(
+                          tooltip: 'Stop and close',
+                          onPressed: onStop,
+                          icon: const Icon(Icons.close_rounded, size: 24),
+                        ),
                       ],
                     ),
                   ],
@@ -732,13 +759,11 @@ class _FullPlayer extends ConsumerWidget {
                   color: Colors.black.withValues(alpha: 0.55),
                   borderRadius: BorderRadius.circular(LumenRadius.md),
                 ),
-                child: ShaderMask(
-                  shaderCallback: (r) => const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.white, Colors.white, Colors.transparent],
-                    stops: [0, 0.82, 1],
-                  ).createShader(r),
+                // Pulling down at the top of the text closes the player
+                // (the text box scrolls, so it would otherwise eat swipes).
+                child: _PullToClose(
+                  onDragUpdate: onDragUpdate,
+                  onDragEnd: onDragEnd,
                   child: SingleChildScrollView(
                     child: WordLightText(
                       key: ValueKey('fp-${s.chapter?.chapterNumber}-$idx'),
@@ -754,7 +779,7 @@ class _FullPlayer extends ConsumerWidget {
                 ),
               ),
             ),
-            VoiceOrb(size: orb),
+            VoiceOrb(size: orb, onSwipeDown: onClose),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -804,12 +829,15 @@ class _FullPlayer extends ConsumerWidget {
                       coord.setSpeed(_speeds[(i + 1) % _speeds.length]);
                     },
                   ),
-                  _Chip(
-                    lite: lite,
-                    icon: Icons.bedtime_outlined,
-                    label: sleepLabel(sleep),
-                    tooltip: 'Sleep timer (or long-press the orb)',
-                    onTap: () => cycleSleepTimer(ref),
+                  // Only this chip follows the per-second countdown.
+                  Consumer(
+                    builder: (context, ref, _) => _Chip(
+                      lite: lite,
+                      icon: Icons.bedtime_outlined,
+                      label: sleepLabel(ref.watch(sleepTimerProvider)),
+                      tooltip: 'Sleep timer (or long-press the orb)',
+                      onTap: () => cycleSleepTimer(ref),
+                    ),
                   ),
                   _Chip(
                     lite: lite,
@@ -818,7 +846,11 @@ class _FullPlayer extends ConsumerWidget {
                     onTap: () {
                       onClose();
                       final nav = LumenNav.navContext;
-                      if (nav != null) showVoicesSheet(nav);
+                      if (nav != null) {
+                        // After the app underneath is visible again.
+                        WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => showVoicesSheet(nav));
+                      }
                     },
                   ),
                   _Chip(
@@ -898,4 +930,49 @@ class _Chip extends StatelessWidget {
       child: tooltip == null ? chip : Tooltip(message: tooltip!, child: chip),
     );
   }
+}
+
+/// Forwards a downward pull past the top of a scroll view to the player's
+/// close drag.
+class _PullToClose extends StatefulWidget {
+  const _PullToClose(
+      {required this.child, required this.onDragUpdate, required this.onDragEnd});
+  final Widget child;
+  final GestureDragUpdateCallback onDragUpdate;
+  final GestureDragEndCallback onDragEnd;
+
+  @override
+  State<_PullToClose> createState() => _PullToCloseState();
+}
+
+class _PullToCloseState extends State<_PullToClose> {
+  bool _pulling = false;
+
+  bool _on(ScrollNotification n) {
+    if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0) {
+      _pulling = true;
+      widget.onDragUpdate(DragUpdateDetails(
+        globalPosition: n.dragDetails!.globalPosition,
+        delta: Offset(0, -n.overscroll),
+        primaryDelta: -n.overscroll,
+      ));
+    } else if (n is ScrollEndNotification && _pulling) {
+      _pulling = false;
+      final v = n.dragDetails?.velocity ?? Velocity.zero;
+      widget.onDragEnd(DragEndDetails(
+          velocity: v, primaryVelocity: v.pixelsPerSecond.dy));
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollNotification>(
+        onNotification: _on,
+        // Clamping physics reports overscroll (bouncing would swallow it).
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context)
+              .copyWith(physics: const ClampingScrollPhysics(), overscroll: false),
+          child: widget.child,
+        ),
+      );
 }
