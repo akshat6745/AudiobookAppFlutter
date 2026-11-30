@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audiobook_app/models/user_progress.dart';
+import 'package:dio/dio.dart';
 import 'package:audiobook_app/providers/progress_providers.dart';
 import 'package:audiobook_app/services/user_api.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,11 +16,19 @@ class FakeProgressApi extends UserApi {
   /// When set, getUserProgress waits on it (to simulate a slow GET).
   Completer<void>? holdReads;
 
+  /// Fail this many upcoming writes with [failWith] (default: no response).
+  int failWrites = 0;
+  Object failWith = DioException(requestOptions: RequestOptions());
+
+  /// Real server timestamps per novel (overrides the synthetic clock).
+  final Map<String, DateTime> stamps = {};
+
   UserProgress _row(String slug) => UserProgress(
         novelName: slug,
         lastChapterRead: rows[slug]!.$1,
         lastParagraphIndex: rows[slug]!.$2,
-        lastReadDate: DateTime(2026, 1, 1).add(Duration(seconds: clock)),
+        lastReadDate:
+            stamps[slug] ?? DateTime(2026, 1, 1).add(Duration(seconds: clock)),
       );
 
   @override
@@ -29,6 +38,10 @@ class FakeProgressApi extends UserApi {
     int? paragraphIndex,
   }) async {
     writes.add((novelSlug, lastChapterRead, paragraphIndex));
+    if (failWrites > 0) {
+      failWrites--;
+      throw failWith;
+    }
     final old = rows[novelSlug];
     final para = paragraphIndex ??
         (old != null && old.$1 == lastChapterRead ? old.$2 : null);
@@ -49,8 +62,10 @@ class FakeProgressApi extends UserApi {
       rows.containsKey(novelSlug) ? _row(novelSlug) : null;
 
   /// Another device (the website) writing directly to the server.
-  void writeFromWebsite(String slug, int chapter, int? paragraph) {
+  void writeFromWebsite(String slug, int chapter, int? paragraph,
+      {DateTime? at}) {
     rows[slug] = (chapter, paragraph);
+    if (at != null) stamps[slug] = at;
     clock++;
   }
 }
@@ -166,5 +181,71 @@ void main() {
     await notifier.refresh(force: true);
     expect(notifier.lastAckedFromThisDevice('wok')!
         .samePlace(notifier.state['wok']), isFalse);
+  });
+
+  group('failed writes', () {
+    test('a failed write stays queued and goes out on the next flush',
+        () async {
+      api.failWrites = 1;
+      await notifier.recordPosition('wok', 3, 8);
+      expect(api.rows['wok'], isNull); // first attempt failed
+      await notifier.flush();
+      expect(api.rows['wok'], (3, 7));
+      expect(api.writes.length, 2);
+    });
+
+    test('refresh does not roll back an unsent position', () async {
+      api.writeFromWebsite('wok', 1, 0,
+          at: DateTime.now().toUtc().subtract(const Duration(hours: 1)));
+      api.failWrites = 1;
+      await notifier.recordPosition('wok', 3, 8);
+      await notifier.refresh(force: true);
+      expect(notifier.state['wok']!.chapter, 3);
+      expect(notifier.state['wok']!.paragraph, 8);
+      await notifier.flush();
+      expect(api.rows['wok'], (3, 7));
+    });
+
+    test('a newer write from another device beats the stale retry', () async {
+      api.failWrites = 1;
+      await notifier.recordPosition('wok', 3, 8); // phone offline
+      api.writeFromWebsite('wok', 9, 2,
+          at: DateTime.now().toUtc().add(const Duration(seconds: 5)));
+      await notifier.refresh(force: true);
+      expect(notifier.state['wok']!.chapter, 9);
+      final before = api.writes.length;
+      await notifier.flush();
+      expect(api.writes.length, before); // nothing resent
+      expect(api.rows['wok'], (9, 2));
+    });
+
+    test('a 4xx is not retried', () async {
+      final req = RequestOptions(path: '/user/progress');
+      api.failWith = DioException(
+          requestOptions: req,
+          response: Response(requestOptions: req, statusCode: 404));
+      api.failWrites = 1;
+      await notifier.recordPosition('gone', 1, 1);
+      await notifier.flush();
+      expect(api.writes.length, 1);
+    });
+
+    test('retry backoff doubles from 15 s and caps at 5 min', () {
+      expect(ProgressNotifier.retryDelay(1), const Duration(seconds: 15));
+      expect(ProgressNotifier.retryDelay(2), const Duration(seconds: 30));
+      expect(ProgressNotifier.retryDelay(20), const Duration(minutes: 5));
+    });
+  });
+
+  test('server times without a zone are read as UTC', () {
+    final t = UserProgress.parseServerTime('2026-11-30 07:13:59')!;
+    expect(t.isUtc, isTrue);
+    expect(t, DateTime.utc(2026, 11, 30, 7, 13, 59));
+    expect(UserProgress.parseServerTime('2026-11-30T07:13:59Z'),
+        DateTime.utc(2026, 11, 30, 7, 13, 59));
+    expect(UserProgress.parseServerTime('2026-11-30T12:43:59+05:30'),
+        DateTime.utc(2026, 11, 30, 7, 13, 59));
+    expect(UserProgress.parseServerTime(''), isNull);
+    expect(UserProgress.parseServerTime(null), isNull);
   });
 }

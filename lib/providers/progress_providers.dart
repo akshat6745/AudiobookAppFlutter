@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/user_progress.dart';
@@ -106,8 +107,48 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
 
   ReadingPosition? lastAckedFromThisDevice(String slug) => _lastAcked[slug];
 
+  /// Device time (UTC) each pending position was recorded.
+  final Map<String, DateTime> _recordedAt = {};
+
+  /// Consecutive failed writes per novel (drives retry backoff).
+  final Map<String, int> _failures = {};
+
+  /// Novels with a write on the wire right now.
+  final Set<String> _inFlight = {};
+
+  static bool isRetryable(Object error) {
+    if (error is! DioException) return true;
+    final code = error.response?.statusCode;
+    if (code == null) return true; // no response: network / timeout
+    return code >= 500 || code == 408 || code == 429 || code == 401;
+  }
+
+  static Duration retryDelay(int failures) {
+    final secs = 15 * (1 << (failures - 1).clamp(0, 5));
+    return Duration(seconds: secs.clamp(15, 300));
+  }
+
   bool _protectedLocally(String slug, int refreshEpoch) =>
-      _pending.containsKey(slug) || (_touchedEpoch[slug] ?? -1) > refreshEpoch;
+      _pending.containsKey(slug) ||
+      _inFlight.contains(slug) ||
+      (_touchedEpoch[slug] ?? -1) > refreshEpoch;
+
+  /// Another device wrote after this one recorded its unsent position (e.g.
+  /// the phone was offline while the user read on the website): the newer
+  /// write wins and the stale one is dropped instead of retried over it.
+  bool _supersededByServer(String slug, ReadingPosition server) {
+    if (!_pending.containsKey(slug)) return false;
+    final recorded = _recordedAt[slug];
+    final serverAt = server.updatedAt;
+    if (recorded == null || serverAt == null) return false;
+    if (!serverAt.isAfter(recorded)) return false;
+    _pendingTimers.remove(slug)?.cancel();
+    _pending.remove(slug);
+    _pendingSendsParagraph.remove(slug);
+    _recordedAt.remove(slug);
+    _failures.remove(slug);
+    return true;
+  }
 
   Future<void> refresh({bool force = false}) async {
     if (_username == null) return;
@@ -133,8 +174,11 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
       final next = <String, ReadingPosition>{
         for (final p in list) p.novelName: ReadingPosition.fromServer(p),
       };
-      // Keep local entries the server can't know about yet.
+      // Keep local entries the server can't know about yet, unless another
+      // device has since written something newer.
       for (final e in state.entries) {
+        final server = next[e.key];
+        if (server != null && _supersededByServer(e.key, server)) continue;
         if (_protectedLocally(e.key, epoch)) next[e.key] = e.value;
       }
       state = next;
@@ -163,8 +207,12 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     final progress = await _api.getNovelProgress(novelSlug: novelSlug);
     _lastNovelRefreshAt[novelSlug] = DateTime.now();
     if (!mounted || progress == null) return;
-    if (_protectedLocally(novelSlug, epoch)) return;
-    state = {...state, novelSlug: ReadingPosition.fromServer(progress)};
+    final server = ReadingPosition.fromServer(progress);
+    if (!_supersededByServer(novelSlug, server) &&
+        _protectedLocally(novelSlug, epoch)) {
+      return;
+    }
+    state = {...state, novelSlug: server};
   }
 
   /// The user opened a chapter (no paragraph known). The server keeps its
@@ -221,6 +269,7 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
 
     _pending[slug] = pos;
     _pendingSendsParagraph[slug] = sendParagraph;
+    _recordedAt[slug] = DateTime.now().toUtc();
 
     final chapterChanged = previous?.chapter != pos.chapter;
     final lastSent = _lastSentAt[slug];
@@ -241,11 +290,13 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     _pendingTimers.remove(slug)?.cancel();
     final pos = _pending.remove(slug);
     final withParagraph = _pendingSendsParagraph.remove(slug) ?? true;
+    final recordedAt = _recordedAt.remove(slug);
     if (pos == null) return _writeChain[slug] ?? Future.value();
     _lastSentAt[slug] = DateTime.now();
 
     final previous = _writeChain[slug] ?? Future.value();
     final next = previous.then((_) async {
+      _inFlight.add(slug);
       try {
         final echoed = await _api.saveProgress(
           novelSlug: slug,
@@ -260,12 +311,28 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
                 paragraph: pos.paragraph,
               );
         _lastAcked[slug] = acked;
+        _failures.remove(slug);
         // Adopt the server's timestamp unless the user has moved on since.
         if (mounted && !_pending.containsKey(slug) && pos.samePlace(state[slug])) {
           state = {...state, slug: acked};
         }
-      } catch (_) {
-        // Silent: the next write or refresh reconciles (FEATURES.md §13).
+      } catch (e) {
+        // Offline / timeout / 5xx: keep the position queued and retry with
+        // backoff (and on the next flush). A newer local position replaces
+        // it; a newer write from another device drops it (see refresh).
+        // A 4xx (book removed, rejected payload) won't succeed on retry.
+        if (!mounted || _username == null || !isRetryable(e)) return;
+        if (!_pending.containsKey(slug)) {
+          _pending[slug] = pos;
+          _pendingSendsParagraph[slug] = withParagraph;
+          if (recordedAt != null) _recordedAt[slug] = recordedAt;
+        }
+        final n = (_failures[slug] ?? 0) + 1;
+        _failures[slug] = n;
+        _pendingTimers[slug]?.cancel();
+        _pendingTimers[slug] = Timer(retryDelay(n), () => _sendPending(slug));
+      } finally {
+        _inFlight.remove(slug);
       }
     });
     _writeChain[slug] = next;

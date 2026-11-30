@@ -1,3 +1,5 @@
+import 'user_progress.dart';
+
 /// A paragraph the user saved, stored on the server (`/user/passages`).
 class SavedPassage {
   final String id;
@@ -27,8 +29,6 @@ class SavedPassage {
         chapterNumber: (j['chapterNumber'] as num).toInt(),
         paragraphIndex: (j['paragraphIndex'] as num).toInt(),
         text: j['text'] as String? ?? '',
-        createdAt: j['createdAt'] != null
-            ? DateTime.tryParse(j['createdAt'] as String)
-            : null,
+        createdAt: UserProgress.parseServerTime(j['createdAt']),
       );
 }

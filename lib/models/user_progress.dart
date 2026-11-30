@@ -8,9 +8,18 @@ class UserProgress {
   /// that predates paragraph tracking.
   final int? lastParagraphIndex;
 
-  /// Server clock (D1 `datetime('now')`, UTC). Only compared against other
-  /// server timestamps, never against the device clock.
+  /// Server clock (D1 `datetime('now')`), always UTC.
   final DateTime? lastReadDate;
+
+  /// D1 writes `2026-11-30 07:13:59` with no zone; Dart would read that as
+  /// local time. The server clock is UTC, so pin it.
+  static DateTime? parseServerTime(Object? raw) {
+    if (raw is! String || raw.trim().isEmpty) return null;
+    var s = raw.trim();
+    final hasZone = RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(s);
+    if (!hasZone) s = '${s.replaceFirst(' ', 'T')}Z';
+    return DateTime.tryParse(s)?.toUtc();
+  }
 
   const UserProgress({
     required this.novelName,
@@ -23,8 +32,6 @@ class UserProgress {
         novelName: json['novelName'] as String? ?? '',
         lastChapterRead: (json['lastChapterRead'] as num?)?.toInt() ?? 0,
         lastParagraphIndex: (json['lastParagraphIndex'] as num?)?.toInt(),
-        lastReadDate: json['lastReadDate'] != null
-            ? DateTime.tryParse(json['lastReadDate'] as String)
-            : null,
+        lastReadDate: parseServerTime(json['lastReadDate']),
       );
 }
