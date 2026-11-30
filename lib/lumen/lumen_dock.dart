@@ -11,6 +11,7 @@ import '../router.dart';
 import '../theme/app_theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/now_playing_modal.dart';
+import '../widgets/recap_chip.dart';
 import 'aura_palette.dart';
 import 'glass.dart';
 import 'lumen_fx.dart';
@@ -807,6 +808,17 @@ class _FullPlayer extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: Row(
                 children: [
+                  if (s.novel != null &&
+                      s.chapter != null &&
+                      s.chapter!.chapterNumber !=
+                          PlaybackCoordinator.recapChapterNumber)
+                    RecapChip(
+                      novel: s.novel!,
+                      resumeChapter: s.chapter!.chapterNumber,
+                      resumeParagraph: s.currentIndex ?? 0,
+                      lumen: true,
+                      trailingGap: 8,
+                    ),
                   _Chip(
                     lite: lite,
                     icon: Icons.speed_rounded,

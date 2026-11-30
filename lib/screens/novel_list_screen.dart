@@ -18,6 +18,7 @@ import '../services/novel_api.dart';
 import '../router.dart';
 import '../theme/app_theme.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/recap_chip.dart';
 
 class NovelListScreen extends ConsumerStatefulWidget {
   const NovelListScreen({super.key});
@@ -719,6 +720,15 @@ class _ContinueHero extends ConsumerWidget {
                         style: const TextStyle(
                             fontSize: 12, color: AppColors.textMuted),
                       ),
+                      if (!isLoaded)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpace.sm),
+                          child: RecapChip(
+                            novel: novel,
+                            resumeChapter: position.chapter,
+                            resumeParagraph: _paragraph,
+                          ),
+                        ),
                     ],
                   ),
                 ),

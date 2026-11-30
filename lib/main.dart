@@ -10,6 +10,7 @@ import 'providers/auth_providers.dart';
 import 'providers/playback_coordinator.dart';
 import 'providers/progress_providers.dart';
 import 'providers/tts_engine_provider.dart';
+import 'providers/ai_providers.dart';
 import 'providers/tts_model_download_provider.dart';
 import 'router.dart';
 import 'services/api_client.dart';
@@ -255,6 +256,8 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
     // safe to call on every resume.
     final progress = ref.read(progressProvider.notifier);
     if (state == AppLifecycleState.resumed) {
+      // Measure the "Previously…" gap afresh for this foreground session.
+      ref.read(recapSessionStampsProvider).clear();
       // Forced: the user may have just moved to this device from the
       // website, and the server's checkpoint must win over what we last
       // showed. Then drop a paused session the other device has overtaken.

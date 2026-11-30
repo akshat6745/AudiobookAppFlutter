@@ -99,6 +99,65 @@ class PlaybackCoordinator {
     _playbackSub?.cancel();
   }
 
+  // ---- "Previously…" recap ----
+
+  /// Where to pick up once the recap ends. Non-null only while a recap is
+  /// loaded in place of a chapter.
+  ({Novel novel, Chapter chapter, int paragraph})? _recapResume;
+
+  /// The chapter number a recap is loaded under. Never a real chapter, so it
+  /// is never mistaken for one (no offline files, no recorded audio, never
+  /// written to progress).
+  static const recapChapterNumber = 0;
+
+  bool get isPlayingRecap => _recapResume != null;
+
+  /// Narrates [lines] (the stored chapter summaries) with the current
+  /// narrator, then loads [resumeChapter] and plays from [resumeParagraph]
+  /// (app index). Progress is not touched until the real chapter plays.
+  Future<void> playRecap({
+    required Novel novel,
+    required List<String> lines,
+    required Chapter resumeChapter,
+    required int resumeParagraph,
+  }) async {
+    if (lines.isEmpty) return;
+    await _handler.pauseForTransition();
+    final recapChapter = Chapter(
+      chapterNumber: recapChapterNumber,
+      chapterTitle: 'Previously…',
+    );
+    _ref
+        .read(audioStateProvider.notifier)
+        .loadChapter(novel: novel, chapter: recapChapter, content: lines);
+    _recapResume =
+        (novel: novel, chapter: resumeChapter, paragraph: resumeParagraph);
+    // A recap is always synthesized, never streamed from recorded chapter
+    // audio: switch that off before the first paragraph is requested.
+    _ref.read(savedAudioTargetProvider.notifier).set(
+        slug: novel.slug, chapterNumber: recapChapterNumber, lines: lines);
+    final cache = _ref.read(audioCacheProvider);
+    await cache.setUseSavedAudio(false);
+    await _applyBookVoices(novel.slug);
+    cache.setContext(novel.slug, recapChapterNumber);
+    _handler.setParagraphs(lines);
+    await _handler.setMetadata(
+      novelName: novel.title,
+      chapterTitle: 'Previously…',
+      artworkUri: novelApi.coverUrl(novel.slug),
+    );
+    _pushWidgetState();
+    await playParagraph(0);
+  }
+
+  Future<void> _finishRecap() async {
+    final r = _recapResume;
+    if (r == null) return;
+    _recapResume = null;
+    await playChapterParagraph(
+        novel: r.novel, chapter: r.chapter, paragraphIndex: r.paragraph);
+  }
+
   // ---- Chapter loading ----
 
   /// Load a chapter into the audio state. Used when starting playback for
@@ -113,6 +172,8 @@ class PlaybackCoordinator {
     List<String>? initialContent,
     bool autoPlay = false,
   }) async {
+    // Loading a real chapter (tap elsewhere, Resume) ends a recap early.
+    _recapResume = null;
     var resolvedChapter = chapter;
     final current = _ref.read(audioStateProvider);
     final alreadyLoaded =
@@ -264,7 +325,7 @@ class PlaybackCoordinator {
 
     final novel = audio.novel;
     final chapter = audio.chapter;
-    if (novel != null && chapter != null) {
+    if (novel != null && chapter != null && !isPlayingRecap) {
       // Server is the only store for position (throttled + serialized in
       // ProgressNotifier; flushed on pause/stop/background).
       _ref
@@ -335,6 +396,7 @@ class PlaybackCoordinator {
     if (idx == null) return;
     final next = idx + 1;
     if (next >= s.content.length) {
+      if (isPlayingRecap) return _finishRecap();
       await _loadAndPlayNextChapter();
     } else {
       await playParagraph(next);
@@ -353,6 +415,7 @@ class PlaybackCoordinator {
   /// resets the UI-facing audio state so the mini-player and any
   /// paragraph highlights disappear.
   Future<void> stop() async {
+    _recapResume = null;
     _ref.read(sleepTimerProvider.notifier).cancel();
     await _ref.read(progressProvider.notifier).flush();
     await _handler.stopFromCoordinator();
@@ -372,6 +435,10 @@ class PlaybackCoordinator {
 
   Future<bool> _onAutoAdvance(int from, int to) async {
     final s = _ref.read(audioStateProvider);
+    if (to >= s.content.length && isPlayingRecap) {
+      await _finishRecap();
+      return true;
+    }
     if (to >= s.content.length) {
       // "End of chapter" sleep timer: stop at the boundary instead of
       // loading the next chapter. Only the natural auto-advance path checks

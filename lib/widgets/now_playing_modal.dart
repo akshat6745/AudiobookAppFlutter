@@ -18,6 +18,7 @@ import 'book_cover.dart';
 import 'online_voice_picker.dart';
 import 'tts_mode_selector.dart';
 import 'voice_picker.dart';
+import 'recap_chip.dart';
 
 const _speeds = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -473,6 +474,27 @@ class _QuickActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(audioStateProvider);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpace.sm,
+      runSpacing: AppSpace.sm,
+      children: [
+        if (s.novel != null &&
+            s.chapter != null &&
+            s.chapter!.chapterNumber != PlaybackCoordinator.recapChapterNumber)
+          RecapChip(
+            novel: s.novel!,
+            resumeChapter: s.chapter!.chapterNumber,
+            resumeParagraph: s.currentIndex ?? 0,
+          ),
+        _readAlong(context, ref),
+      ],
+    );
+  }
+
+  Widget _readAlong(BuildContext context, WidgetRef ref) {
     return Center(
       child: OutlinedButton.icon(
         icon: const Icon(Icons.menu_book_outlined, size: 18),

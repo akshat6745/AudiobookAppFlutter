@@ -12,6 +12,7 @@ import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
 import '../router.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/recap_chip.dart';
 import 'aura_palette.dart';
 import 'disintegrate.dart';
 import 'flip_card.dart';
@@ -347,6 +348,15 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
               ),
             ),
           ),
+          if (!isLoaded) ...[
+            const SizedBox(height: 10),
+            RecapChip(
+              novel: novel,
+              resumeChapter: widget.position.chapter,
+              resumeParagraph: _paragraph,
+              lumen: true,
+            ),
+          ],
         ],
       ),
     );
