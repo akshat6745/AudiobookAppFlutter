@@ -4,7 +4,11 @@ import 'dart:typed_data';
 
 import 'package:audiobook_app/models/paragraph_audio.dart';
 import 'package:audiobook_app/services/audio_cache_manager.dart';
+import 'package:audiobook_app/services/tts/remote_tts_engine.dart';
 import 'package:audiobook_app/services/tts/tts_engine.dart';
+import 'package:audiobook_app/services/tts_api.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:dio/dio.dart';
 import 'package:audiobook_app/services/tts/wav_encoder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -88,6 +92,45 @@ void main() {
   });
 
   group('getAudio — basic synthesis', () {
+    AudioCacheManager streamingCache(_FakeTtsApi api) => AudioCacheManager(
+          narratorVoice: 'am_michael',
+          dialogueVoice: 'af_heart',
+          engine: RemoteTtsEngine(api, _OnlineConnectivity()),
+          cacheDirOverride: tmpDir,
+          config: const AudioCacheConfig(
+            stallRestart: Duration(milliseconds: 150),
+            stallCancel: Duration(milliseconds: 300),
+          ),
+        );
+
+    test('long paragraph that keeps streaming is never cut off', () async {
+      // Takes 4x the stall limit in total, but audio keeps arriving.
+      final api = _FakeTtsApi(total: const Duration(milliseconds: 1200));
+      final cache = streamingCache(api);
+      cache.setContext('novel-slug', 1);
+      final paras = _paragraphs();
+      final pending = cache.getAudio(
+          paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(cache.isStalled(0), isFalse);
+      final result = await pending;
+      expect(result?.isValid, isTrue);
+    });
+
+    test('request that stops receiving audio is stalled, then cancelled',
+        () async {
+      final api = _FakeTtsApi(frozen: true);
+      final cache = streamingCache(api);
+      cache.setContext('novel-slug', 1);
+      final paras = _paragraphs();
+      final pending = cache.getAudio(
+          paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(cache.isStalled(0), isTrue);
+      expect(await pending, isNull);
+      expect(api.cancelled, isTrue);
+    });
+
     test('rolling window: keeps 5 behind and the character window ahead',
         () async {
       final cache = _makeCache(tmpDir: tmpDir, preloadThreshold: 500);
@@ -572,5 +615,44 @@ class _StallFirstEngine extends FakeTtsEngine {
     if (calls == 1) return Completer<TtsAudio>().future;
     return super.synthParagraph(
         text: text, paragraphVoice: paragraphVoice, dialogueVoice: dialogueVoice);
+  }
+}
+
+class _OnlineConnectivity implements Connectivity {
+  @override
+  Future<List<ConnectivityResult>> checkConnectivity() async =>
+      [ConnectivityResult.wifi];
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+/// Streams for [total], reporting progress every 50 ms; or, when [frozen],
+/// never sends anything until cancelled.
+class _FakeTtsApi extends TtsApi {
+  _FakeTtsApi({this.total = Duration.zero, this.frozen = false});
+  final Duration total;
+  final bool frozen;
+  bool cancelled = false;
+
+  @override
+  Future<Uint8List> convertDualVoice({
+    required String text,
+    required String paragraphVoice,
+    required String dialogueVoice,
+    CancelToken? cancelToken,
+    void Function()? onProgress,
+  }) async {
+    if (frozen) {
+      await cancelToken!.whenCancel;
+      cancelled = true;
+      throw DioException.requestCancelled(
+          requestOptions: RequestOptions(), reason: 'cancelled');
+    }
+    final end = DateTime.now().add(total);
+    while (DateTime.now().isBefore(end)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      onProgress?.call();
+    }
+    return Uint8List.fromList(List.filled(4096, 0xFF));
   }
 }

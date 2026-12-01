@@ -22,8 +22,13 @@ class TtsApi {
     required String text,
     required String paragraphVoice,
     required String dialogueVoice,
+    CancelToken? cancelToken,
+    void Function()? onProgress,
   }) async {
     final res = await apiClient.post<List<int>>(
+      cancelToken: cancelToken,
+      // The server streams audio while it generates; each chunk is progress.
+      onReceiveProgress: onProgress == null ? null : (_, _) => onProgress(),
       '/tts-dual-voice',
       data: {
         'text': text,

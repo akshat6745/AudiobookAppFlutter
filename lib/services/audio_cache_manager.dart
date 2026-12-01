@@ -3,6 +3,7 @@ import 'dart:convert' show base64Encode;
 import 'dart:io';
 import 'dart:math';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -186,9 +187,9 @@ class AudioCacheManager {
     final inFlight = _activeRequests[key];
     if (inFlight != null && !fresh) {
       try {
-        // Bounded: a stalled request (often a background preload) must not
-        // hold the paragraph the user is waiting for hostage.
-        await inFlight.future.timeout(_inFlightWait);
+        // No time limit: a frozen request is cancelled by its stall
+        // watchdog, which fails this future and falls through below.
+        await inFlight.future;
         final loaded = _cache[key];
         if (loaded != null &&
             loaded.isValid &&
@@ -259,6 +260,12 @@ class AudioCacheManager {
     _preloadTimer = null;
     _preloadAnchor = -1;
     _preloadParagraphs = const [];
+    // Old chapter's network requests are useless now — cancel them so the
+    // server isn't busy generating them while the new chapter waits.
+    for (final s in _streams.values) {
+      s.cancel();
+    }
+    _streams.clear();
     if (_activeRequests.isNotEmpty) {
       final stale = _activeRequests.values.toList();
       _activeRequests.clear();
@@ -268,9 +275,20 @@ class AudioCacheManager {
     }
   }
 
-  /// How long a foreground request waits on someone else's in-flight load of
-  /// the same paragraph before starting its own.
-  static const _inFlightWait = Duration(seconds: 12);
+  /// Stall detection for network synthesis. There is no limit on how long a
+  /// paragraph may take — long paragraphs stream for minutes — only on how
+  /// long it may go without receiving any audio.
+  final Map<_CacheKey, _Stream> _streams = {};
+
+  /// Whether [index]'s in-flight network load has gone
+  /// [AudioCacheConfig.stallRestart]
+  /// without receiving audio. False for loads that aren't streaming from
+  /// the network (on-device synthesis, files), which can't freeze that way.
+  bool isStalled(int index) {
+    final s = _streams[_keyFor(index)];
+    return s != null &&
+        DateTime.now().difference(s.lastProgress) > _config.stallRestart;
+  }
 
   Future<ParagraphAudioData?> _loadAudioForParagraph(
     int index,
@@ -291,6 +309,7 @@ class AudioCacheManager {
       // Take over from a stalled load: its waiters unblock and fall through,
       // and its late result (if any) is harmless — same text, same key.
       _activeRequests.remove(key);
+      _streams.remove(key)?.cancel();
       if (!previous.isCompleted) previous.completeError(_StaleSessionException());
     }
 
@@ -433,11 +452,40 @@ class AudioCacheManager {
     final engine = hindi && _engine is! RemoteTtsEngine
         ? (_hindiEngine ??= RemoteTtsEngine())
         : _engine;
-    final audio = await engine.synthParagraph(
-      text: text,
-      paragraphVoice: hindi ? _hindiVoice : _narratorVoice,
-      dialogueVoice: hindi ? _hindiVoice : _dialogueVoice,
-    );
+    final paragraphVoice = hindi ? _hindiVoice : _narratorVoice;
+    final dialogueVoice = hindi ? _hindiVoice : _dialogueVoice;
+    final TtsAudio audio;
+    if (engine is RemoteTtsEngine) {
+      final stream = _Stream();
+      _streams[key] = stream;
+      final limit = _config.stallCancel;
+      final every = limit ~/ 8 < const Duration(seconds: 5)
+          ? limit ~/ 8
+          : const Duration(seconds: 5);
+      final watchdog = Timer.periodic(every, (_) {
+        if (DateTime.now().difference(stream.lastProgress) > limit) {
+          stream.cancel();
+        }
+      });
+      try {
+        audio = await engine.synthStreaming(
+          text: text,
+          paragraphVoice: paragraphVoice,
+          dialogueVoice: dialogueVoice,
+          cancelToken: stream.token,
+          onProgress: stream.touch,
+        );
+      } finally {
+        watchdog.cancel();
+        if (identical(_streams[key], stream)) _streams.remove(key);
+      }
+    } else {
+      audio = await engine.synthParagraph(
+        text: text,
+        paragraphVoice: paragraphVoice,
+        dialogueVoice: dialogueVoice,
+      );
+    }
 
     if (gen != _generation) return; // discard — session moved on mid-synthesis
 
@@ -639,6 +687,17 @@ class AudioCacheManager {
         }();
       }
     }
+  }
+}
+
+/// One network synthesis in flight: when audio last arrived, and its cancel
+/// handle.
+class _Stream {
+  final CancelToken token = CancelToken();
+  DateTime lastProgress = DateTime.now();
+  void touch() => lastProgress = DateTime.now();
+  void cancel() {
+    if (!token.isCancelled) token.cancel('stalled or superseded');
   }
 }
 

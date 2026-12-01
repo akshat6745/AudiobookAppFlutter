@@ -35,7 +35,16 @@ class AudioCacheConfig {
   /// after every single paragraph.
   final int maxConcurrentPreloads;
 
+  /// Network synthesis with no audio received for this long counts as
+  /// stalled: pressing play restarts it. (No limit on total duration.)
+  final Duration stallRestart;
+
+  /// No audio received for this long: the request is cancelled as frozen.
+  final Duration stallCancel;
+
   const AudioCacheConfig({
+    this.stallRestart = const Duration(seconds: 20),
+    this.stallCancel = const Duration(seconds: 45),
     this.preloadCharacterThreshold = 8000,
     this.maxConcurrentPreloads = 3,
   });

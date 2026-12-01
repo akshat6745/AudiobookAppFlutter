@@ -170,20 +170,14 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// out when they see a newer id (same rule as [_generation], per request).
   int _request = 0;
 
-  /// The request currently resolving audio / loading the source, and when it
-  /// started. Only the newest request counts: a stalled, superseded one must
-  /// never make [play] think "already loading, just wait".
+  /// The request currently resolving audio / loading the source. Only the
+  /// newest request counts: a stalled, superseded one must never make [play]
+  /// think "already loading, just wait".
   int? _loadingRequest;
-  DateTime? _loadStartedAt;
   bool get _loadInFlight => _loadingRequest != null;
 
-  /// A load older than this when the user presses play is treated as stuck
-  /// and restarted, instead of waiting on it forever.
-  static const _stuckLoad = Duration(seconds: 6);
-
-  /// Upper bounds for one paragraph load, so a hung request ends in a normal
-  /// failure (paused, retry on the next tap) rather than a permanent spinner.
-  static const _audioTimeout = Duration(seconds: 25);
+  /// Loading an already-generated local file into the player. Unrelated to
+  /// paragraph length; guards against the player itself hanging.
   static const _sourceTimeout = Duration(seconds: 15);
 
   AudiobookHandler({required this.cache}) {
@@ -268,7 +262,6 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     final gen = _generation;
     final req = ++_request;
     _loadingRequest = req;
-    _loadStartedAt = DateTime.now();
     bool current() => _isCurrent(gen, paragraphIndex) && req == _request;
     try {
       _currentIndex = paragraphIndex;
@@ -289,8 +282,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
             paragraphText: paragraphText,
             allParagraphs: _paragraphs,
             fresh: fresh,
-          )
-          .timeout(_audioTimeout);
+          );
 
       if (!current()) return false;
 
@@ -359,10 +351,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       _emitPlaybackState(isLoading: false);
       return false;
     } finally {
-      if (_loadingRequest == req) {
-        _loadingRequest = null;
-        _loadStartedAt = null;
-      }
+      if (_loadingRequest == req) _loadingRequest = null;
     }
   }
 
@@ -382,14 +371,12 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     // 1. If a paragraph load is already in flight (e.g. paused while the next
     //    paragraph was being fetched/synthesized), flipping _wantsPlayback
     //    back to true lets playParagraph() start playback once it finishes.
-    //    A load that has been going for a while is assumed stuck (stalled
-    //    request): restart it with a fresh fetch rather than wait forever.
+    //    Long paragraphs may take minutes and that's fine; only a load that
+    //    has stopped receiving audio is stuck — restart that one fresh.
     if (_loadInFlight) {
-      final started = _loadStartedAt;
-      final stuck = started != null &&
-          DateTime.now().difference(started) > _stuckLoad;
       final idx = _currentIndex;
-      if (!stuck || idx == null || idx >= _paragraphs.length) {
+      final stuck = idx != null && cache.isStalled(idx);
+      if (!stuck || idx >= _paragraphs.length) {
         _emitPlaybackState(isLoading: true);
         return;
       }
