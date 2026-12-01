@@ -27,9 +27,14 @@ class WordLightText extends ConsumerStatefulWidget {
     required this.text,
     required this.style,
     this.textAlign,
+    this.paragraphIndex,
   });
 
   final String text;
+
+  /// App paragraph index this text belongs to. When set, words light only
+  /// while the player has this paragraph loaded (no stale progress).
+  final int? paragraphIndex;
   final TextStyle style;
   final TextAlign? textAlign;
 
@@ -41,6 +46,25 @@ class _WordLightTextState extends ConsumerState<WordLightText> {
   PlaybackPulse? _pulse;
   int _lit = 0;
 
+  // A new paragraph starts dark. For a moment the player still holds the
+  // previous paragraph's audio (position near its end), which would light
+  // the whole new paragraph and then drop back to grey. Follow playback
+  // only once the player has loaded *this* paragraph, and never move
+  // backwards within it.
+  void _resetFor(PlaybackPulse p) {
+    _lit = 0;
+    _sync(p);
+  }
+
+  bool _ours(PlaybackPulse p) =>
+      widget.paragraphIndex == null || p.loadedIndex == widget.paragraphIndex;
+
+  void _sync(PlaybackPulse p) {
+    if (!_ours(p)) return;
+    final n = litCharCount(widget.text, p.progress);
+    if (n > _lit) _lit = n;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -48,19 +72,24 @@ class _WordLightTextState extends ConsumerState<WordLightText> {
     if (p != _pulse) {
       _pulse?.removeListener(_onPulse);
       _pulse = p..addListener(_onPulse);
-      _lit = litCharCount(widget.text, p.progress);
+      _resetFor(p);
     }
   }
 
   @override
   void didUpdateWidget(WordLightText old) {
     super.didUpdateWidget(old);
-    if (old.text != widget.text) _lit = 0;
+    if ((old.text != widget.text ||
+            old.paragraphIndex != widget.paragraphIndex) &&
+        _pulse != null) {
+      _resetFor(_pulse!);
+    }
   }
 
   void _onPulse() {
-    final n = litCharCount(widget.text, _pulse!.progress);
-    if (n != _lit) setState(() => _lit = n);
+    final before = _lit;
+    _sync(_pulse!);
+    if (_lit != before) setState(() {});
   }
 
   @override

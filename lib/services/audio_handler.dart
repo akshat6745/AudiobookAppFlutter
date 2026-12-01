@@ -211,6 +211,9 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   Duration get position => _player.position;
   Duration? get duration => _player.duration;
   String? get currentAudioUri => _currentAudioUri;
+
+  /// Paragraph whose audio is loaded in the player (null while switching).
+  int? get loadedIndex => _loadedIndex;
   String? _currentAudioUri;
   double get playbackSpeed => _playbackSpeed;
   bool get wantsPlayback => _wantsPlayback;

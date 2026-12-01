@@ -44,6 +44,9 @@ class PlaybackPulse extends ChangeNotifier {
   /// Smoothed 0..1 narrator loudness.
   double level = 0;
 
+  /// Paragraph whose audio the player has loaded (null while switching).
+  int? get loadedIndex => _handler.loadedIndex;
+
   /// 0..1 share of the current paragraph already spoken.
   double get progress {
     final d = duration?.inMilliseconds ?? 0;
@@ -159,9 +162,11 @@ final playbackPulseProvider = Provider<PlaybackPulse>((ref) {
 /// that shouldn't flicker on every paragraph (the reader's focus mode).
 final steadyNarratingProvider =
     StateNotifierProvider<_SteadyNarrating, bool>((ref) {
-  final n = _SteadyNarrating(ref.read(audioStateProvider).isPlaying);
-  ref.listen<bool>(audioStateProvider.select((s) => s.isPlaying),
-      (_, playing) => n.set(playing));
+  // Loading a paragraph counts as narrating: jumping to paragraph 80 loads
+  // for a second or two, and focus mode must not drop out meanwhile.
+  bool live(AudioState s) => s.isPlaying || s.isLoading;
+  final n = _SteadyNarrating(live(ref.read(audioStateProvider)));
+  ref.listen<bool>(audioStateProvider.select(live), (_, on) => n.set(on));
   return n;
 });
 

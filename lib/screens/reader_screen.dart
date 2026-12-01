@@ -540,6 +540,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               Widget text = isActive && narrating
                   ? WordLightText(
                       key: ValueKey('wl-${_chapter.chapterNumber}-$index'),
+                      paragraphIndex: index,
                       text: _displayContent[index],
                       style: textStyle,
                     )
@@ -694,6 +695,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<void> _onParagraphTap(int index) async {
+    // Choosing a paragraph to hear puts you back with the voice: focus
+    // mode shouldn't wait out the "recently scrolled" delay.
+    if (_userScrolledAt != null) setState(() => _userScrolledAt = null);
     // Strip the prepended title line (index 0) before passing the
     // paragraph list to the coordinator — the coordinator re-adds the
     // title in `loadChapter`, matching the offline-audio off-by-one

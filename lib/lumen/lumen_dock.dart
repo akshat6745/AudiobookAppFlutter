@@ -757,6 +757,7 @@ class _FullPlayer extends ConsumerWidget {
                   child: SingleChildScrollView(
                     child: WordLightText(
                       key: ValueKey('fp-${s.chapter?.chapterNumber}-$idx'),
+                      paragraphIndex: idx,
                       text: text,
                       style: const TextStyle(
                         fontFamily: AppText.serifFamily,
