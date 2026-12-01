@@ -88,6 +88,30 @@ void main() {
   });
 
   group('getAudio — basic synthesis', () {
+    test('rolling window: keeps 5 behind and the character window ahead',
+        () async {
+      final cache = _makeCache(tmpDir: tmpDir, preloadThreshold: 500);
+      cache.setContext('novel-slug', 1);
+      final paras = _paragraphs(count: 30); // 100 chars each
+
+      await cache.getAudio(
+          paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await cache.getAudio(
+          paragraphIndex: 10, paragraphText: paras[10], allParagraphs: paras);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      // Behind: 0–4 deleted, 5 kept (5 behind 10). Ahead: 500 chars = 11–15.
+      for (var i = 0; i < 5; i++) {
+        expect(cache.isAudioReady(i), isFalse, reason: 'para $i');
+      }
+      for (var i = 5; i <= 15; i++) {
+        if (i >= 6 && i <= 9) continue; // never loaded
+        expect(cache.isAudioReady(i), isTrue, reason: 'para $i');
+      }
+      expect(cache.isAudioReady(16), isFalse);
+    });
+
     test('fresh request takes over from a stalled load', () async {
       final engine = _StallFirstEngine();
       final cache = _makeCache(tmpDir: tmpDir, engine: engine);

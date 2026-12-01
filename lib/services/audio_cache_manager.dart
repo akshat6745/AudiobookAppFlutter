@@ -37,7 +37,7 @@ class _StaleSessionException implements Exception {
 ///   * Ultra-priority immediate-next preload
 ///   * Character threshold accumulator (independent of playback speed —
 ///     the player applies speed, not the cache)
-///   * LRU-ish eviction (keep window around currentIndex)
+///   * rolling eviction: 5 paragraphs behind, the character window ahead
 ///   * Offline-first lookup
 ///
 /// ## Session safety
@@ -587,7 +587,7 @@ class AudioCacheManager {
   /// the furthest paragraph to keep buffered ahead of [currentIndex].
   int _preloadHorizon(int currentIndex) {
     final paras = _preloadParagraphs;
-    if (paras.isEmpty) return currentIndex + _config.maxPreloadDistance;
+    if (paras.isEmpty) return currentIndex + 1;
     var chars = 0;
     var i = currentIndex + 1;
     while (i < paras.length && chars < _config.preloadCharacterThreshold) {
@@ -597,10 +597,13 @@ class AudioCacheManager {
     return i;
   }
 
-  void _cleanupCache(int currentIndex) {
-    if (_cache.length <= _config.maxCacheSize) return;
+  /// Rolling window, applied on every paragraph change: keep the last
+  /// [_keepBehind] paragraphs (quick replay) and the upcoming character
+  /// window; delete everything else, including other chapters' audio.
+  static const _keepBehind = 5;
 
-    const keepBefore = 3;
+  void _cleanupCache(int currentIndex) {
+    const keepBefore = _keepBehind;
     final keepStart = max(0, currentIndex - keepBefore);
     final keepEnd = _preloadHorizon(currentIndex);
     final novel = _currentNovelName;
@@ -615,7 +618,7 @@ class AudioCacheManager {
       // through before its session was fully torn down.
       final sameContext = key.$1 == novel && key.$2 == chapter;
       final index = key.$3;
-      if (!sameContext || index < keepStart || index > keepEnd) {
+      if (!sameContext || index < keepStart || index >= keepEnd) {
         toDelete.add(key);
         final uri = data.audioUri;
         if (uri != null && _ownsFile(uri)) filesToDelete.add(uri);

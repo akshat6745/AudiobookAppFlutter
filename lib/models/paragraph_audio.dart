@@ -24,9 +24,7 @@ class ParagraphAudioData {
 }
 
 class AudioCacheConfig {
-  final int maxCacheSize;
   final int preloadCharacterThreshold;
-  final int maxPreloadDistance;
 
   /// How many upcoming paragraphs the preload pump may generate at once.
   /// Applies to both engines: the remote backend can genuinely run these in
@@ -38,9 +36,7 @@ class AudioCacheConfig {
   final int maxConcurrentPreloads;
 
   const AudioCacheConfig({
-    this.maxCacheSize = 50,
     this.preloadCharacterThreshold = 8000,
-    this.maxPreloadDistance = 15,
     this.maxConcurrentPreloads = 3,
   });
 }

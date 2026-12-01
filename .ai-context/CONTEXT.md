@@ -21,7 +21,7 @@ PlaybackCoordinator   (lib/providers/playback_coordinator.dart)
 AudioCacheManager   (lib/services/audio_cache_manager.dart)
   └─ per-paragraph audio cache: memory + temp dir (MP3 remote / WAV on-device)
   └─ lookup order: in-memory → in-flight → OfflineContentService → active TtsEngine
-  └─ preload: ultra-priority next-para, char-threshold accumulator, LRU-ish eviction
+  └─ preload: ultra-priority next-para, char-threshold accumulator (8000), rolling eviction (5 behind, char window ahead)
   └─ singleton injected via ProviderScope override on audioCacheProvider
   └─ DO NOT instantiate a second one
 ```
