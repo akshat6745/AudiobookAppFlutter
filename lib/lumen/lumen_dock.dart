@@ -18,6 +18,7 @@ import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
 import 'playback_pulse.dart';
+import 'soft_glow.dart';
 import 'voice_orb.dart';
 import 'word_light.dart';
 
@@ -474,12 +475,17 @@ class _Glyph extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon,
-                  size: 22,
-                  color: active ? LumenColors.ink : LumenColors.inkLow,
-                  shadows: active
-                      ? [Shadow(blurRadius: 12, color: aura.dominant)]
-                      : null),
+              // Glow drawn as a gradient, not a blurred shadow: the dock is
+              // on screen all the time and redraws with every pulse.
+              SoftGlow(
+                color: active
+                    ? aura.dominant.withValues(alpha: 0.55)
+                    : Colors.transparent,
+                spread: 9,
+                child: Icon(icon,
+                    size: 22,
+                    color: active ? LumenColors.ink : LumenColors.inkLow),
+              ),
               const SizedBox(height: 3),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
@@ -487,8 +493,10 @@ class _Glyph extends ConsumerWidget {
                 height: 4,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: aura.dominant,
-                  boxShadow: [BoxShadow(color: aura.dominant, blurRadius: 6)],
+                  gradient: RadialGradient(colors: [
+                    Color.lerp(aura.dominant, Colors.white, 0.4)!,
+                    aura.dominant,
+                  ]),
                 ),
               ),
             ],

@@ -22,6 +22,7 @@ import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
 import 'playback_pulse.dart';
 import 'press_tilt.dart';
+import 'soft_glow.dart';
 import 'voice_orb.dart';
 
 /// Library "orbit" (§4.1): the current book floats as a 3D hero above its
@@ -242,17 +243,10 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
                 label: 'Show details',
                 child: GestureDetector(
                   onTap: _flip,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      boxShadow: [
-                        BoxShadow(
-                          color: aura.dominant.withValues(alpha: 0.35),
-                          blurRadius: 40,
-                          spreadRadius: 2,
-                          offset: const Offset(0, 18),
-                        ),
-                      ],
-                    ),
+                  child: SoftGlow(
+                    color: aura.dominant.withValues(alpha: 0.32),
+                    spread: 42,
+                    offset: const Offset(0, 18),
                     child: BookCover(
                         slug: novel.slug, title: novel.title, width: 150),
                   ),
@@ -266,6 +260,7 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
                   child: LumenGlass(
                     radius: 8,
                     tint: aura.dominant,
+                    blurBehind: false,
                     padding: const EdgeInsets.all(10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -535,6 +530,7 @@ class _Tile extends ConsumerWidget {
         child: LumenGlass(
           radius: LumenRadius.sm,
           lite: lite,
+          blurBehind: false,
           tint: aura.dominant,
           padding: const EdgeInsets.all(6),
           child: Column(

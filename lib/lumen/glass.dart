@@ -16,6 +16,7 @@ class LumenGlass extends StatelessWidget {
     this.lite = false,
     this.padding,
     this.strength = 1,
+    this.blurBehind = true,
   });
 
   final Widget child;
@@ -26,6 +27,11 @@ class LumenGlass extends StatelessWidget {
 
   /// 0..1: how much glass (fill + rim) shows. The dock morph animates it.
   final double strength;
+
+  /// False: same glass (gradient + rim) without blurring what's behind.
+  /// For glass that sits on the slow aura, where a blur is invisible but
+  /// costs a full-screen-sized pass every frame.
+  final bool blurBehind;
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +58,9 @@ class LumenGlass extends StatelessWidget {
         child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
       ),
     );
-    if (!lite) {
+    if (!lite && !blurBehind) {
+      // Glass look, no backdrop pass.
+    } else if (!lite) {
       body = BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: body,

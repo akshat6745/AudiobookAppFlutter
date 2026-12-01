@@ -421,18 +421,22 @@ class _TrailPainter extends CustomPainter {
           ..strokeWidth = 1
           ..color = Colors.white.withValues(alpha: 0.08));
     final sweep = 2 * math.pi * progress;
-    canvas.drawArc(
-      rect,
-      -math.pi / 2,
-      sweep,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = scrubbing ? 4 : 2
-        ..color = color.withValues(alpha: 0.9)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 3),
-    );
+    // Glow = a wide faint stroke under a crisp one (a blur filter here
+    // would be re-run on every frame the player draws).
+    final w = scrubbing ? 4.0 : 2.0;
+    for (final (width, alpha) in [(w + 6, 0.12), (w + 3, 0.22), (w, 0.9)]) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        sweep,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = width
+          ..color = color.withValues(alpha: alpha),
+      );
+    }
     final head = c + Offset(math.sin(sweep), -math.cos(sweep)) * r;
     canvas.drawCircle(head, scrubbing ? 6 : 3.5, Paint()..color = Colors.white);
     if (sleep) {

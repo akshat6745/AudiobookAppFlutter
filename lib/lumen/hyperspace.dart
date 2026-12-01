@@ -50,7 +50,9 @@ class _Hyperspace extends ConsumerWidget {
     final aura = ref.watch(currentAuraProvider);
     return AnimatedBuilder(
       animation: Listenable.merge([animation, secondary]),
-      child: child,
+      // Its own layer: the page is drawn once and then only scaled/faded,
+      // instead of being re-recorded on every frame of the transition.
+      child: RepaintBoundary(child: child),
       builder: (context, child) {
         final a = animation.value;
         final s = secondary.value;

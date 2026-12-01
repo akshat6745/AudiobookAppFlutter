@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../lumen/aura_palette.dart';
+import '../../lumen/soft_glow.dart';
 import '../../lumen/lumen_settings.dart';
 
 import '../../models/novel.dart';
@@ -77,14 +78,10 @@ class _BookHeaderState extends State<BookHeader> {
                 final aura =
                     ref.watch(auraForSlugProvider(novel.slug)).valueOrNull ??
                         AuraColors.fallback;
-                return DecoratedBox(
-                  decoration: BoxDecoration(boxShadow: [
-                    BoxShadow(
-                      color: aura.dominant.withValues(alpha: 0.4),
-                      blurRadius: 36,
-                      offset: const Offset(0, 14),
-                    ),
-                  ]),
+                return SoftGlow(
+                  color: aura.dominant.withValues(alpha: 0.36),
+                  spread: 38,
+                  offset: const Offset(0, 14),
                   child: cover,
                 );
               }),

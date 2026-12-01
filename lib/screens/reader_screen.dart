@@ -113,6 +113,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     // Once content is loaded, optionally auto-scroll to the start paragraph.
     final start = widget.startParagraph;
     if (start != null && mounted) {
+      // Let the page finish arriving first: jumping through a long chapter
+      // lays out many paragraphs, which would stutter the transition.
+      await _routeSettled();
       await WidgetsBinding.instance.endOfFrame;
       if (mounted) await _scrollToActive(start);
     }
@@ -173,6 +176,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _contentError = e;
       });
     }
+  }
+
+  /// Completes once this page's enter transition has finished.
+  Future<void> _routeSettled() async {
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.isCompleted) return;
+    final done = Completer<void>();
+    void check(AnimationStatus st) {
+      if (st == AnimationStatus.completed && !done.isCompleted) done.complete();
+    }
+
+    anim.addStatusListener(check);
+    await done.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+    anim.removeStatusListener(check);
   }
 
   Future<void> _scrollToActive(int index) async {

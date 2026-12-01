@@ -174,22 +174,40 @@ class _TimelinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final x = size.width / 2;
     final mid = size.height / 2;
-    Paint line(bool on) => Paint()
-      ..strokeWidth = on ? 2 : 1
-      ..color = on ? color.withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.1)
-      ..maskFilter = on ? const MaskFilter.blur(BlurStyle.solid, 2) : null;
-    canvas.drawLine(Offset(x, 0), Offset(x, mid), line(above));
-    canvas.drawLine(Offset(x, mid), Offset(x, size.height), line(below));
+    // Lit segments glow via a wide faint stroke under the line, not a blur
+    // filter (every visible tile repaints while the list flies by).
+    void seg(Offset a, Offset b, bool on) {
+      if (on) {
+        canvas.drawLine(a, b,
+            Paint()
+              ..strokeWidth = 5
+              ..color = color.withValues(alpha: 0.18));
+      }
+      canvas.drawLine(
+          a,
+          b,
+          Paint()
+            ..strokeWidth = on ? 2 : 1
+            ..color = on
+                ? color.withValues(alpha: 0.85)
+                : Colors.white.withValues(alpha: 0.1));
+    }
+
+    seg(Offset(x, 0), Offset(x, mid), above);
+    seg(Offset(x, mid), Offset(x, size.height), below);
 
     final c = Offset(x, mid);
     if (current) {
       final p = pulse();
+      final r = 12 + 6 * p;
       canvas.drawCircle(
           c,
-          9 + 5 * p,
+          r,
           Paint()
-            ..color = color.withValues(alpha: 0.25 + 0.2 * p)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+            ..shader = RadialGradient(colors: [
+              color.withValues(alpha: 0.4 + 0.25 * p),
+              color.withValues(alpha: 0),
+            ]).createShader(Rect.fromCircle(center: c, radius: r)));
       canvas.drawCircle(c, 5.5, Paint()..color = Colors.white);
     } else if (finished) {
       canvas.drawCircle(c, 4.5, Paint()..color = color);
