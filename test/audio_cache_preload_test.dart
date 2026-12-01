@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -87,6 +88,30 @@ void main() {
   });
 
   group('getAudio — basic synthesis', () {
+    test('fresh request takes over from a stalled load', () async {
+      final engine = _StallFirstEngine();
+      final cache = _makeCache(tmpDir: tmpDir, engine: engine);
+      cache.setContext('novel-slug', 1);
+      final paras = _paragraphs();
+
+      // First load hangs forever (stalled network request).
+      final stalled = cache.getAudio(
+          paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
+      await Future<void>.delayed(Duration.zero);
+
+      // Pressing play again restarts it with a fresh fetch, which succeeds.
+      final result = await cache.getAudio(
+        paragraphIndex: 0,
+        paragraphText: paras[0],
+        allParagraphs: paras,
+        fresh: true,
+      );
+      expect(result, isNotNull);
+      expect(result!.isValid, isTrue);
+      expect(engine.calls, greaterThanOrEqualTo(2));
+      unawaited(stalled);
+    });
+
     test('returns valid audio data for a paragraph', () async {
       final engine = FakeTtsEngine();
       final cache = _makeCache(tmpDir: tmpDir, engine: engine);
@@ -508,4 +533,20 @@ class _DisposableEngine extends TtsEngine {
 
   @override
   Future<void> dispose() async => onDispose();
+}
+
+/// First synth call never returns; later ones succeed.
+class _StallFirstEngine extends FakeTtsEngine {
+  int calls = 0;
+  @override
+  Future<TtsAudio> synthParagraph({
+    required String text,
+    required String paragraphVoice,
+    required String dialogueVoice,
+  }) {
+    calls++;
+    if (calls == 1) return Completer<TtsAudio>().future;
+    return super.synthParagraph(
+        text: text, paragraphVoice: paragraphVoice, dialogueVoice: dialogueVoice);
+  }
 }

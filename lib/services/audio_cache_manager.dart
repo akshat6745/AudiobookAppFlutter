@@ -173,6 +173,7 @@ class AudioCacheManager {
     required int paragraphIndex,
     required String paragraphText,
     required List<String> allParagraphs,
+    bool fresh = false,
   }) async {
     final key = _keyFor(paragraphIndex);
 
@@ -183,9 +184,11 @@ class AudioCacheManager {
     }
 
     final inFlight = _activeRequests[key];
-    if (inFlight != null) {
+    if (inFlight != null && !fresh) {
       try {
-        await inFlight.future;
+        // Bounded: a stalled request (often a background preload) must not
+        // hold the paragraph the user is waiting for hostage.
+        await inFlight.future.timeout(_inFlightWait);
         final loaded = _cache[key];
         if (loaded != null &&
             loaded.isValid &&
@@ -198,7 +201,11 @@ class AudioCacheManager {
       }
     }
 
-    final data = await _loadAudioForParagraph(paragraphIndex, paragraphText);
+    final data = await _loadAudioForParagraph(
+      paragraphIndex,
+      paragraphText,
+      replaceInFlight: true,
+    );
     if (data != null && data.isValid) {
       _triggerPreload(paragraphIndex, allParagraphs);
     }
@@ -261,10 +268,15 @@ class AudioCacheManager {
     }
   }
 
+  /// How long a foreground request waits on someone else's in-flight load of
+  /// the same paragraph before starting its own.
+  static const _inFlightWait = Duration(seconds: 12);
+
   Future<ParagraphAudioData?> _loadAudioForParagraph(
     int index,
-    String text,
-  ) async {
+    String text, {
+    bool replaceInFlight = false,
+  }) async {
     final key = _keyFor(index);
     final gen = _generation;
 
@@ -273,8 +285,13 @@ class AudioCacheManager {
       return existing;
     }
 
-    if (_activeRequests.containsKey(key)) {
-      return null;
+    final previous = _activeRequests[key];
+    if (previous != null) {
+      if (!replaceInFlight) return null;
+      // Take over from a stalled load: its waiters unblock and fall through,
+      // and its late result (if any) is harmless — same text, same key.
+      _activeRequests.remove(key);
+      if (!previous.isCompleted) previous.completeError(_StaleSessionException());
     }
 
     final completer = Completer<void>();
@@ -299,7 +316,7 @@ class AudioCacheManager {
       if (gen != _generation) {
         // The session moved on while this was in flight — discard rather
         // than surface (possibly stale-context) audio as valid.
-        _cache.remove(key);
+        if (identical(_cache[key], entry)) _cache.remove(key);
         if (!completer.isCompleted) completer.complete();
         return null;
       }
@@ -309,7 +326,7 @@ class AudioCacheManager {
         return entry;
       } else {
         if (!completer.isCompleted) completer.complete();
-        _cache.remove(key);
+        if (identical(_cache[key], entry)) _cache.remove(key);
         return null;
       }
     } catch (e) {
@@ -318,7 +335,7 @@ class AudioCacheManager {
       if (!completer.isCompleted) completer.completeError(e);
       return null;
     } finally {
-      _activeRequests.remove(key);
+      if (identical(_activeRequests[key], completer)) _activeRequests.remove(key);
       // A load finished — advance the preload buffer, but only for the
       // session it actually belongs to.
       if (gen == _generation) {

@@ -201,5 +201,10 @@ class _SteadyNarrating extends StateNotifier<bool> {
 void lumenToggle(WidgetRef ref) {
   final playing = ref.read(audioStateProvider).isPlaying;
   ref.read(steadyNarratingProvider.notifier).now(!playing);
-  ref.read(playbackCoordinatorProvider).toggle();
+  // Once the toggle settles, follow the handler's real intent so the icon
+  // can never stay on "playing" when nothing was started.
+  ref.read(playbackCoordinatorProvider).toggle().whenComplete(() {
+    final h = ref.read(audioHandlerProvider);
+    ref.read(steadyNarratingProvider.notifier).now(h.wantsPlayback);
+  });
 }

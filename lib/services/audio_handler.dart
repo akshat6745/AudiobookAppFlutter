@@ -166,9 +166,25 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// paragraph waits and plays when the interruption ends.
   bool _transientInterruption = false;
 
-  /// Number of [playParagraph] calls currently resolving audio / loading the
-  /// source.
-  int _loadsInFlight = 0;
+  /// Id of the newest [playParagraph] call; older calls still awaiting bail
+  /// out when they see a newer id (same rule as [_generation], per request).
+  int _request = 0;
+
+  /// The request currently resolving audio / loading the source, and when it
+  /// started. Only the newest request counts: a stalled, superseded one must
+  /// never make [play] think "already loading, just wait".
+  int? _loadingRequest;
+  DateTime? _loadStartedAt;
+  bool get _loadInFlight => _loadingRequest != null;
+
+  /// A load older than this when the user presses play is treated as stuck
+  /// and restarted, instead of waiting on it forever.
+  static const _stuckLoad = Duration(seconds: 6);
+
+  /// Upper bounds for one paragraph load, so a hung request ends in a normal
+  /// failure (paused, retry on the next tap) rather than a permanent spinner.
+  static const _audioTimeout = Duration(seconds: 25);
+  static const _sourceTimeout = Duration(seconds: 15);
 
   AudiobookHandler({required this.cache}) {
     _wireStreams();
@@ -227,7 +243,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// that intends to play as soon as it finishes.
   bool get _shouldPauseOnToggle =>
       _isEffectivelyPlaying ||
-      (_loadsInFlight > 0 && _wantsPlayback && !_transientInterruption);
+      (_loadInFlight && _wantsPlayback && !_transientInterruption);
 
   /// Silences the player before loading a new chapter/paragraph without
   /// clearing [_wantsPlayback], so auto-advance and in-flight interruptions
@@ -247,9 +263,13 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   Future<bool> playParagraph({
     required int paragraphIndex,
     required String paragraphText,
+    bool fresh = false,
   }) async {
     final gen = _generation;
-    _loadsInFlight++;
+    final req = ++_request;
+    _loadingRequest = req;
+    _loadStartedAt = DateTime.now();
+    bool current() => _isCurrent(gen, paragraphIndex) && req == _request;
     try {
       _currentIndex = paragraphIndex;
       // The player's source no longer matches _currentIndex until
@@ -261,15 +281,18 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
 
       // Silence whatever is currently playing without clearing _wantsPlayback.
       await _player.pause();
-      if (!_isCurrent(gen, paragraphIndex)) return false;
+      if (!current()) return false;
 
-      final audio = await cache.getAudio(
-        paragraphIndex: paragraphIndex,
-        paragraphText: paragraphText,
-        allParagraphs: _paragraphs,
-      );
+      final audio = await cache
+          .getAudio(
+            paragraphIndex: paragraphIndex,
+            paragraphText: paragraphText,
+            allParagraphs: _paragraphs,
+            fresh: fresh,
+          )
+          .timeout(_audioTimeout);
 
-      if (!_isCurrent(gen, paragraphIndex)) return false;
+      if (!current()) return false;
 
       if (audio == null || !audio.isValid) {
         _wantsPlayback = false;
@@ -298,9 +321,11 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       final uri = (audioUri.startsWith('data:') || audioUri.startsWith('http'))
           ? Uri.parse(audioUri)
           : Uri.file(audioUri);
-      await _player.setAudioSource(AudioSource.uri(uri));
+      await _player
+          .setAudioSource(AudioSource.uri(uri))
+          .timeout(_sourceTimeout);
 
-      if (!_isCurrent(gen, paragraphIndex)) return false;
+      if (!current()) return false;
       _loadedIndex = paragraphIndex;
       _currentAudioUri = audioUri;
 
@@ -311,7 +336,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
         _rateApplied = true;
       }
 
-      if (!_isCurrent(gen, paragraphIndex)) return false;
+      if (!current()) return false;
 
       // Mid-interruption (e.g. on a call): keep the paragraph loaded but
       // silent; [_onInterruption] resumes it when the interruption ends.
@@ -327,11 +352,17 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       unawaited(_player.play().catchError((Object _) {}));
       return true;
     } catch (_) {
-      if (_isCurrent(gen, paragraphIndex)) _wantsPlayback = false;
+      // A superseded request failing (e.g. the stuck one that was just
+      // restarted) must not touch the newer request's state.
+      if (!current()) return false;
+      _wantsPlayback = false;
       _emitPlaybackState(isLoading: false);
       return false;
     } finally {
-      _loadsInFlight--;
+      if (_loadingRequest == req) {
+        _loadingRequest = null;
+        _loadStartedAt = null;
+      }
     }
   }
 
@@ -351,8 +382,22 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     // 1. If a paragraph load is already in flight (e.g. paused while the next
     //    paragraph was being fetched/synthesized), flipping _wantsPlayback
     //    back to true lets playParagraph() start playback once it finishes.
-    if (_loadsInFlight > 0) {
-      _emitPlaybackState(isLoading: true);
+    //    A load that has been going for a while is assumed stuck (stalled
+    //    request): restart it with a fresh fetch rather than wait forever.
+    if (_loadInFlight) {
+      final started = _loadStartedAt;
+      final stuck = started != null &&
+          DateTime.now().difference(started) > _stuckLoad;
+      final idx = _currentIndex;
+      if (!stuck || idx == null || idx >= _paragraphs.length) {
+        _emitPlaybackState(isLoading: true);
+        return;
+      }
+      await playParagraph(
+        paragraphIndex: idx,
+        paragraphText: _paragraphs[idx],
+        fresh: true,
+      );
       return;
     }
 
@@ -573,7 +618,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
           _transientInterruption = false;
           final decision = decideInterruptionResume(
             wantsPlayback: _wantsPlayback,
-            loadInFlight: _loadsInFlight > 0,
+            loadInFlight: _loadInFlight,
             processingState: _player.processingState,
             position: _player.position,
             duration: _player.duration,

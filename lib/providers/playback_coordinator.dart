@@ -342,7 +342,10 @@ class PlaybackCoordinator {
     );
 
     _ref.read(audioStateProvider.notifier).setIsLoading(false);
-    _ref.read(audioStateProvider.notifier).setIsPlaying(ok);
+    // A superseded call (e.g. a stuck load restarted by play) returns false
+    // while the newer one is already playing — don't report "stopped".
+    final live = _handler.playbackState.valueOrNull?.playing ?? false;
+    _ref.read(audioStateProvider.notifier).setIsPlaying(ok || live);
     _pushWidgetState();
   }
 
