@@ -227,7 +227,7 @@ class AudioCacheManager {
   Future<void> clearCache() async {
     _startNewSession();
     final uris = _cache.values
-        .where((v) => v.audioUri != null)
+        .where((v) => v.audioUri != null && _ownsFile(v.audioUri!))
         .map((v) => v.audioUri!)
         .toList();
     _cache.clear();
@@ -491,10 +491,32 @@ class AudioCacheManager {
     );
   }
 
+  /// Folder holding synthesized paragraph audio (set on first write).
+  String? _tempAudioDir;
+
+  /// Only files this cache wrote itself may be deleted. Downloaded chapters
+  /// are played straight from their download folder, and those must survive
+  /// eviction and voice changes.
+  bool _ownsFile(String path) {
+    final dir = _tempAudioDir;
+    return dir != null && p.isWithin(dir, path);
+  }
+
   Future<String> _ttsCachePath(int index, String ext) async {
     final base = _cacheDirOverride ?? await getTemporaryDirectory();
     final dir = Directory(p.join(base.path, 'audio_cache'));
     if (!dir.existsSync()) dir.createSync(recursive: true);
+    if (_tempAudioDir == null) {
+      // First write this run: files left by earlier runs are untracked and
+      // would otherwise pile up. Synchronous, so it finishes before any
+      // caller writes into the folder.
+      _tempAudioDir = dir.path;
+      try {
+        for (final f in dir.listSync()) {
+          if (f is File) f.deleteSync();
+        }
+      } catch (_) {}
+    }
     return p.join(
       dir.path,
       'audio_${index}_${DateTime.now().millisecondsSinceEpoch}.$ext',
@@ -595,7 +617,8 @@ class AudioCacheManager {
       final index = key.$3;
       if (!sameContext || index < keepStart || index > keepEnd) {
         toDelete.add(key);
-        if (data.audioUri != null) filesToDelete.add(data.audioUri!);
+        final uri = data.audioUri;
+        if (uri != null && _ownsFile(uri)) filesToDelete.add(uri);
       }
     });
 

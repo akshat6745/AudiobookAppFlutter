@@ -204,6 +204,8 @@ mini player.
 | Fonts | Bundled variable fonts (no runtime download) with `FontVariation` animation. |
 
 ### Performance and battery budget (must pass on a mid-range phone)
+
+> Planned (do with the next visual change): draw the playback animation (orb, voice light) at 20 fps instead of 30 while the screen isn't being touched, back to 30 during gestures — via `PlaybackPulse.fps` / the `FramePacer` divisor, woken by `lumenPointer`. Expected ~¼ less CPU while playing on screen; no effect screen-off.
 - 60 fps scrolling with all effects on. ≤ 4 ms per frame across all shaders.
 - Ambient effects run ≤ 30 fps and stop after 4 s without interaction or
   narration change. 0% GPU when idle.
