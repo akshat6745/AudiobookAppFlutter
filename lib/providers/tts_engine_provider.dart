@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/saved_chapter_audio.dart';
 import '../services/storage.dart';
 import '../services/tts/remote_tts_engine.dart';
-import '../services/tts/sherpa_onnx_tts_engine.dart';
+import '../services/tts/sherpa_engine.dart';
 import '../services/tts/tts_engine.dart';
 import '../services/tts/tts_model_manager.dart';
 

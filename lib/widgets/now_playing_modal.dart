@@ -11,7 +11,7 @@ import '../providers/voice_preferences_provider.dart';
 import '../services/tts/hindi_voices.dart';
 import '../services/tts/kokoro_voices.dart';
 import '../services/tts/remote_tts_engine.dart';
-import '../services/tts/sherpa_onnx_tts_engine.dart';
+import '../services/tts/sherpa_engine.dart';
 import '../router.dart';
 import '../theme/app_theme.dart';
 import 'book_cover.dart';

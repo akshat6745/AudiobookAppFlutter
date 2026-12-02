@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../storage.dart';
-import 'sherpa_onnx_tts_engine.dart' show TtsModelPaths;
+import 'sherpa_engine.dart' show TtsModelPaths;
 
 /// Downloads, extracts, and locates the on-device Kokoro TTS model.
 ///
