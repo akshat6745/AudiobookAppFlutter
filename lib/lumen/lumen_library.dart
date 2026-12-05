@@ -235,14 +235,16 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
                 ),
               );
             },
-            // Tap the cover: it turns over in 3D to show the book's back.
+            // Tap the cover: open the book. Long-press: it turns over in 3D
+            // to show the book's back.
             child: FlipCard(
               flipped: _flipped,
               front: Semantics(
                 button: true,
-                label: 'Show details',
+                label: 'Open book',
                 child: GestureDetector(
-                  onTap: _flip,
+                  onTap: () => widget.onOpen(novel),
+                  onLongPress: _flip,
                   child: SoftGlow(
                     color: aura.dominant.withValues(alpha: 0.32),
                     spread: 42,
@@ -407,8 +409,8 @@ class _OrbitState extends ConsumerState<_Orbit>
     _focus?.state = widget.books[f].slug;
   }
 
-  void _snapTo(double target, double velocity) {
-    _pos.animateWith(SpringSimulation(
+  TickerFuture _snapTo(double target, double velocity) {
+    return _pos.animateWith(SpringSimulation(
         LumenMotion.spring(LumenSpring.glide), _pos.value, target, velocity));
   }
 
@@ -428,7 +430,12 @@ class _OrbitState extends ConsumerState<_Orbit>
     if (delta.abs() < 0.5) {
       widget.onOpen(widget.books[i]);
     } else {
-      _snapTo((cur + delta).roundToDouble(), 0);
+      // One tap: bring the book to the front, then open it. (`then` only
+      // fires if the spin finishes — a drag that interrupts it cancels.)
+      final book = widget.books[i];
+      _snapTo((cur + delta).roundToDouble(), 0).then((_) {
+        if (mounted) widget.onOpen(book);
+      });
     }
   }
 
