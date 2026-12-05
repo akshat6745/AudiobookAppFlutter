@@ -115,6 +115,32 @@ void main() {
 
 void _effectTests() {
   for (final tier in LumenTierChoice.values) {
+    testWidgets('PressTilt: one tap opens on ${tier.name}', (t) async {
+      var taps = 0;
+      await t.pumpWidget(_app(
+        Center(
+          child: PressTilt(
+            child: GestureDetector(
+              key: const Key('tile'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => taps++,
+              child: const SizedBox(width: 100, height: 150),
+            ),
+          ),
+        ),
+        tier: tier,
+      ));
+      await t.pump();
+      // A real finger stays down for a few frames before lifting.
+      final g = await t.startGesture(t.getCenter(find.byKey(const Key('tile'))));
+      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 16));
+      await g.up();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(taps, 1);
+    });
+
     testWidgets('Lumen effects run on ${tier.name}', (t) async {
       var flipped = false;
       late StateSetter set;

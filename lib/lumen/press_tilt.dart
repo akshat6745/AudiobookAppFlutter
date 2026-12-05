@@ -63,8 +63,10 @@ class _PressTiltState extends ConsumerState<PressTilt>
         animation: _c,
         child: widget.child,
         builder: (_, child) {
-          final v = _c.value;
-          if (v.abs() < 0.001) return child!;
+          // Always wrap in the Transform (identity at rest): swapping the
+          // tree shape on press remounts the child mid-gesture, which drops
+          // its tap — the "needs two taps" bug.
+          final v = _c.value.abs() < 0.001 ? 0.0 : _c.value;
           final a = widget.maxAngle * v;
           return Transform(
             alignment: Alignment.center,
