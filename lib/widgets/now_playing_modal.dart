@@ -19,6 +19,7 @@ import 'online_voice_picker.dart';
 import 'tts_mode_selector.dart';
 import 'voice_picker.dart';
 import 'recap_chip.dart';
+import 'story_sheet.dart';
 
 const _speeds = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -489,6 +490,7 @@ class _QuickActions extends ConsumerWidget {
             resumeChapter: s.chapter!.chapterNumber,
             resumeParagraph: s.currentIndex ?? 0,
           ),
+        if (s.novel != null) StoryButton(novel: s.novel!, chip: true),
         _readAlong(context, ref),
       ],
     );

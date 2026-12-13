@@ -15,6 +15,7 @@ import '../lumen/word_light.dart';
 import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
+import '../widgets/story_sheet.dart';
 import '../providers/audio_providers.dart';
 import '../providers/download_providers.dart';
 import '../providers/playback_coordinator.dart';
@@ -361,6 +362,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           ],
         ),
         actions: [
+          StoryButton(novel: widget.novel),
           _ChapterNavButton(
             icon: Icons.chevron_left,
             tooltip: 'Previous chapter',

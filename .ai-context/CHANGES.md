@@ -4,6 +4,12 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-13 — "Ask & characters" sheet
+
+- `widgets/story_sheet.dart`: one bottom sheet with tabs **Ask** (conversation, suggestions, source note) and **Characters** (who you've met before this chapter, tap for aliases/facts/first chapter, search from 10 names). Opened by `StoryButton`: icon in the reader app bar, chip in Now Playing quick actions. Hidden unless the server offers `ask` or has a cast.
+- `services/ai_api.dart`: `getFeatures` (`/ai/status`), `getCast` (`/ai/cast`), `ask` (`/ai/ask`, server `detail` shown on errors). `providers/ai_providers.dart`: `aiFeaturesProvider`, `castProvider` (refetches when the saved chapter changes), `askProvider` (per-book conversation kept for the app session).
+- Tests: `test/ai_story_test.dart`.
+
 ## 2026-11-30 — Book page, per-book voices, grouped downloads, read ticks/up next, saved passages
 
 - `widgets/chapter_list/book_header.dart`: cover, author, description (expandable, HTML stripped), progress, Resume/Start listening (opens reader + starts audio at the server position), Download next 5, Saved passages. Rendered as the first item of `ChapterListBody` (scrolls with the list). `continue_reading_card.dart` removed.

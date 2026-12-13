@@ -14,8 +14,9 @@ final aiApiProvider = Provider<AiApi>((_) => aiApi);
 /// gap would vanish the moment the listener presses play and the full
 /// player could never offer the recap. Cleared when the app returns to the
 /// foreground (main.dart) so a long-lived process doesn't keep an old gap.
-final recapSessionStampsProvider =
-    Provider<Map<String, DateTime>>((_) => <String, DateTime>{});
+final recapSessionStampsProvider = Provider<Map<String, DateTime>>(
+  (_) => <String, DateTime>{},
+);
 
 /// Books whose recap was played (or dismissed) this session.
 final recapPlayedProvider = StateProvider<Set<String>>((_) => const {});
@@ -34,8 +35,58 @@ final recapDueProvider = Provider.family<bool, String>((ref, slug) {
 });
 
 /// The recap for [slug], fetched only when it is due. Null = show nothing.
-final recapProvider =
-    FutureProvider.autoDispose.family<Recap?, String>((ref, slug) async {
+final recapProvider = FutureProvider.autoDispose.family<Recap?, String>((
+  ref,
+  slug,
+) async {
   if (!ref.watch(recapDueProvider(slug))) return null;
   return ref.read(aiApiProvider).getRecap(slug);
 });
+
+/// AI features the server offers; empty while unknown or offline.
+final aiFeaturesProvider = FutureProvider<Set<String>>(
+  (ref) => ref.read(aiApiProvider).getFeatures(),
+);
+
+/// Characters met before the listener's chapter. Refetched when the saved
+/// chapter changes (the server limits it by that chapter).
+final castProvider = FutureProvider.autoDispose
+    .family<List<CastMember>?, String>((ref, slug) async {
+      final features = await ref.watch(aiFeaturesProvider.future);
+      if (!features.contains('recap')) return null;
+      ref.watch(progressProvider.select((m) => m[slug]?.chapter));
+      return ref.read(aiApiProvider).getCast(slug);
+    });
+
+/// "Ask the book" conversation per book, kept while the app runs so closing
+/// the sheet doesn't lose it.
+class AskNotifier extends StateNotifier<List<AskTurn>> {
+  AskNotifier(this._ref, this._slug) : super(const []);
+  final Ref _ref;
+  final String _slug;
+
+  bool get busy => state.isNotEmpty && state.last.pending;
+
+  Future<void> send(String question) async {
+    final q = question.trim();
+    if (q.isEmpty || busy) return;
+    final history = state.where((t) => t.answer != null).toList();
+    final recent = history.length > 3
+        ? history.sublist(history.length - 3)
+        : history;
+    state = [...state, AskTurn(q)];
+    AskTurn done;
+    try {
+      done = await _ref.read(aiApiProvider).ask(_slug, q, recent);
+    } on AskError catch (e) {
+      done = AskTurn(q, error: e.message);
+    }
+    if (!mounted) return;
+    state = [...state.sublist(0, state.length - 1), done];
+  }
+}
+
+final askProvider =
+    StateNotifierProvider.family<AskNotifier, List<AskTurn>, String>(
+      (ref, slug) => AskNotifier(ref, slug),
+    );
