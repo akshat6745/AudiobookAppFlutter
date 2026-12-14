@@ -113,12 +113,16 @@ class AskTurn {
   final List<String> chapterLabels;
   final String? error;
 
+  /// Asked with spoilers on: never sent as history once they're off.
+  final bool spoilers;
+
   const AskTurn(
     this.question, {
     this.answer,
     this.source,
     this.chapterLabels = const [],
     this.error,
+    this.spoilers = false,
   });
 
   bool get pending => answer == null && error == null;
@@ -198,11 +202,13 @@ class AiApi {
   }
 
   /// Ask about the story so far. [history] is the last few answered turns.
+  /// [spoilers]: the listener chose answers from the whole book.
   Future<AskTurn> ask(
     String novelSlug,
     String question,
-    List<AskTurn> history,
-  ) async {
+    List<AskTurn> history, {
+    bool spoilers = false,
+  }) async {
     try {
       final res = await _dio.post(
         '/ai/ask',
@@ -214,6 +220,7 @@ class AiApi {
               if (t.answer != null)
                 {'question': t.question, 'answer': t.answer},
           ],
+          'spoilers': spoilers,
         },
         options: Options(receiveTimeout: const Duration(seconds: 120)),
       );
@@ -226,6 +233,7 @@ class AiApi {
         answer: (d['answer'] as String).trim(),
         source: d['source'] as String?,
         chapterLabels: CastMember._strings(d['chapterLabels']),
+        spoilers: spoilers,
       );
     } on DioException catch (e) {
       final detail = e.response?.data is Map

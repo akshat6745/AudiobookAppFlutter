@@ -70,21 +70,31 @@ class AskNotifier extends StateNotifier<List<AskTurn>> {
   Future<void> send(String question) async {
     final q = question.trim();
     if (q.isEmpty || busy) return;
-    final history = state.where((t) => t.answer != null).toList();
+    final spoilers = _ref.read(askSpoilersProvider(_slug));
+    final history = state
+        .where((t) => t.answer != null && (spoilers || !t.spoilers))
+        .toList();
     final recent = history.length > 3
         ? history.sublist(history.length - 3)
         : history;
-    state = [...state, AskTurn(q)];
+    state = [...state, AskTurn(q, spoilers: spoilers)];
     AskTurn done;
     try {
-      done = await _ref.read(aiApiProvider).ask(_slug, q, recent);
+      done = await _ref
+          .read(aiApiProvider)
+          .ask(_slug, q, recent, spoilers: spoilers);
     } on AskError catch (e) {
-      done = AskTurn(q, error: e.message);
+      done = AskTurn(q, error: e.message, spoilers: spoilers);
     }
     if (!mounted) return;
     state = [...state.sublist(0, state.length - 1), done];
   }
 }
+
+/// "Allow spoilers" for a book's Ask: off until the listener turns it on.
+final askSpoilersProvider = StateProvider.family<bool, String>(
+  (ref, slug) => false,
+);
 
 final askProvider =
     StateNotifierProvider.family<AskNotifier, List<AskTurn>, String>(

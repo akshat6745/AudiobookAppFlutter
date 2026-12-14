@@ -78,6 +78,7 @@ class _FakeAi extends AiApi {
   final Set<String> features;
   final List<CastMember>? cast;
   final asked = <(String, int)>[];
+  final spoilerFlags = <bool>[];
 
   @override
   Future<Set<String>> getFeatures() async => features;
@@ -87,15 +88,18 @@ class _FakeAi extends AiApi {
   Future<AskTurn> ask(
     String novelSlug,
     String question,
-    List<AskTurn> history,
-  ) async {
+    List<AskTurn> history, {
+    bool spoilers = false,
+  }) async {
     asked.add((question, history.length));
+    spoilerFlags.add(spoilers);
     if (question == 'fail') throw AskError('Back tomorrow!');
     return AskTurn(
       question,
       answer: 'Answer to $question',
       source: 'model',
       chapterLabels: const ['Chapter 2'],
+      spoilers: spoilers,
     );
   }
 }
@@ -234,6 +238,29 @@ void main() {
         expect(ai.asked, [('one', 0), ('fail', 1), ('two', 1)]);
       },
     );
+
+    test(
+      'spoiler answers are sent as history only while spoilers are on',
+      () async {
+        final ai = _FakeAi();
+        final c = make(ai);
+        final n = c.read(askProvider('book').notifier);
+        expect(c.read(askSpoilersProvider('book')), isFalse);
+        c.read(askSpoilersProvider('book').notifier).state = true;
+        await n.send('one');
+        await n.send('two');
+        c.read(askSpoilersProvider('book').notifier).state = false;
+        await n.send('three');
+        expect(ai.spoilerFlags, [true, true, false]);
+        expect(ai.asked, [('one', 0), ('two', 1), ('three', 0)]);
+        expect(c.read(askProvider('book')).map((t) => t.spoilers), [
+          true,
+          true,
+          false,
+        ]);
+        expect(c.read(askSpoilersProvider('other')), isFalse);
+      },
+    );
   });
 
   group('StorySheet', () {
@@ -271,6 +298,27 @@ void main() {
       expect(find.text('Survived the Pits of Hathsin'), findsOneWidget);
       expect(find.text('Also called the Survivor'), findsOneWidget);
       expect(find.text('First met in Chapter 2'), findsOneWidget);
+    });
+
+    testWidgets('spoilers switch changes the header and marks answers', (
+      tester,
+    ) async {
+      final ai = _FakeAi();
+      await pump(tester, ai);
+      expect(
+        find.text('Knows only what you\'ve heard. No spoilers.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Allow spoilers'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Spoilers on: answers can reveal what happens later.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('What just happened?'));
+      await tester.pumpAndSettle();
+      expect(ai.spoilerFlags, [true]);
+      expect(find.text('Spoilers · Based on Chapter 2'), findsOneWidget);
     });
 
     testWidgets('cast only: no tabs', (tester) async {

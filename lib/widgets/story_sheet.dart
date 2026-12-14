@@ -106,9 +106,14 @@ class StorySheet extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  'Knows only what you\'ve heard. No spoilers.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                Text(
+                  askOn && ref.watch(askSpoilersProvider(novel.slug))
+                      ? 'Spoilers on: answers can reveal what happens later.'
+                      : 'Knows only what you\'ve heard. No spoilers.',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             ),
@@ -199,6 +204,7 @@ class _AskTabState extends ConsumerState<_AskTab>
     super.build(context);
     final turns = ref.watch(askProvider(widget.slug));
     final busy = turns.isNotEmpty && turns.last.pending;
+    final spoilers = ref.watch(askSpoilersProvider(widget.slug));
     ref.listen(askProvider(widget.slug), (_, _) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) {
@@ -213,6 +219,20 @@ class _AskTabState extends ConsumerState<_AskTab>
 
     return Column(
       children: [
+        SwitchListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+          title: const Text('Allow spoilers'),
+          subtitle: const Text(
+            'Answer from the whole book, including what happens later',
+            style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+          ),
+          activeThumbColor: AppColors.error,
+          value: spoilers,
+          onChanged: (v) =>
+              ref.read(askSpoilersProvider(widget.slug).notifier).state = v,
+        ),
+        const Divider(height: 1),
         Expanded(
           child: ListView(
             controller: _scroll,
@@ -340,8 +360,11 @@ class _TurnView extends StatelessWidget {
             ),
             const SizedBox(height: AppSpace.xs),
             Text(
-              turn.sourceNote,
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+              turn.spoilers ? 'Spoilers · ${turn.sourceNote}' : turn.sourceNote,
+              style: TextStyle(
+                fontSize: 11,
+                color: turn.spoilers ? AppColors.error : AppColors.textMuted,
+              ),
             ),
           ],
         ],
