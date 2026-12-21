@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../bottom_player_height.dart';
 
 /// Bottom bar with prev / next page buttons and a tappable page indicator
 /// that opens a "Go to page" dialog. Used by the chapter list screen.
@@ -24,18 +25,37 @@ class PaginationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
+    // A floating pill that always sits just above the player (mini player
+    // or Lumen dock), however tall it is, and drops to the bottom edge when
+    // nothing is playing. A fixed offset used to leave it hidden behind the
+    // taller two-row dock.
+    return ValueListenableBuilder<double>(
+      valueListenable: bottomPlayerHeight,
+      builder: (context, player, child) => AnimatedPadding(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.xs,
+          AppSpace.lg,
+          (player > 0 ? player : MediaQuery.paddingOf(context).bottom) +
+              AppSpace.sm,
+        ),
+        child: child,
+      ),
       child: Container(
-        // Lift the bar above the persistent mini-player. The mini-player
-        // also reserves SafeArea bottom inset so this offset matches.
-        margin: const EdgeInsets.only(bottom: 80),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         decoration: BoxDecoration(
-          color: AppColors.surfaceDark,
-          border: Border(
-            top: BorderSide(color: Colors.white.withOpacity(0.06)),
-          ),
+          color: AppColors.cardDark,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: AppColors.outline),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.35),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Row(
           children: [
@@ -53,8 +73,7 @@ class PaginationBar extends StatelessWidget {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child:
-                              CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : Row(
                           mainAxisSize: MainAxisSize.min,

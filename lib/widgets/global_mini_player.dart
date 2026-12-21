@@ -8,6 +8,7 @@ import '../providers/playback_coordinator.dart';
 import '../providers/sleep_timer_provider.dart';
 import '../theme/app_theme.dart';
 import 'book_cover.dart';
+import 'bottom_player_height.dart';
 import 'now_playing_modal.dart';
 
 /// Compact player: cover, book · chapter, play/pause, next paragraph, and a
@@ -41,7 +42,8 @@ class GlobalMiniPlayer extends ConsumerWidget {
     final total = audioState.content.length;
     final progress = total > 1 ? index / (total - 1) : 0.0;
 
-    return SafeArea(
+    // Publishes its height so bottom controls stay above it.
+    return ReportBottomPlayerHeight(child: SafeArea(
       top: false,
       left: false,
       right: false,
@@ -168,6 +170,6 @@ class GlobalMiniPlayer extends ConsumerWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

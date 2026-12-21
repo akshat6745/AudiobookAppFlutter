@@ -34,6 +34,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        resValue("string", "app_name", "Speaking Books")
     }
 
     signingConfigs {
@@ -51,6 +52,12 @@ android {
     }
 
     buildTypes {
+        // Installs next to the store app (own package id and name), so a
+        // debug build never replaces or uninstalls it.
+        debug {
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "Speaking Books Dev")
+        }
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")

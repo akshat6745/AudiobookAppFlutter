@@ -10,6 +10,7 @@ import '../providers/sleep_timer_provider.dart';
 import '../router.dart';
 import '../theme/app_theme.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/bottom_player_height.dart';
 import '../widgets/now_playing_modal.dart';
 import '../widgets/recap_chip.dart';
 import 'aura_palette.dart';
@@ -396,7 +397,8 @@ class _LumenDockState extends ConsumerState<LumenDock>
         onDragUpdate: _dragUpdate,
         onDragEnd: _dragEnd,
       ),
-      child: SafeArea(
+      // Publishes its height so bottom controls stay above it.
+      child: ReportBottomPlayerHeight(child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -411,7 +413,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }
