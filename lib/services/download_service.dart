@@ -13,8 +13,38 @@ import 'storage.dart';
 /// "download" just persists the chapter's paragraphs to `content.json`. This
 /// keeps downloads instant and fully offline — no server-side audio, no MP3s.
 class DownloadService {
-  DownloadService._();
-  static final DownloadService instance = DownloadService._();
+  /// [api] and [docsDir] are for tests; the app uses [instance].
+  DownloadService({ChapterApi? api, Future<Directory> Function()? docsDir})
+      : _api = api ?? chapterApi,
+        _docsDir = docsDir ?? getApplicationDocumentsDirectory;
+  static final DownloadService instance = DownloadService();
+
+  final ChapterApi _api;
+  final Future<Directory> Function() _docsDir;
+
+  /// Record chapters as waiting before any of them is fetched, so the UI
+  /// answers the tap at once and an interrupted batch can be resumed.
+  Future<void> markQueued(List<DownloadRequest> reqs) async {
+    for (final r in reqs) {
+      await _saveRecord(_newRecord(r, DownloadStatusValue.pending));
+    }
+  }
+
+  DownloadedChapter _newRecord(DownloadRequest req, DownloadStatusValue s) =>
+      DownloadedChapter(
+        downloadId: _localId(req.novelName, req.chapterNumber),
+        novelName: req.novelName,
+        chapterNumber: req.chapterNumber,
+        status: s,
+        progress: 0,
+        downloadDate: DateTime.now(),
+        totalFiles: 1,
+        completedFiles: 0,
+      );
+
+  /// False once the user removed the chapter from Downloads.
+  Future<bool> hasRecord(DownloadRequest req) async =>
+      await _findRecord(_localId(req.novelName, req.chapterNumber)) != null;
 
   /// Fetch a chapter's text and store it for offline reading + on-device audio.
   /// Idempotent per (novel, chapter). The returned response is already
@@ -22,18 +52,7 @@ class DownloadService {
   Future<DownloadResponse> startChapterDownload(DownloadRequest req) async {
     final downloadId = _localId(req.novelName, req.chapterNumber);
 
-    await _saveRecord(
-      DownloadedChapter(
-        downloadId: downloadId,
-        novelName: req.novelName,
-        chapterNumber: req.chapterNumber,
-        status: DownloadStatusValue.processing,
-        progress: 0,
-        downloadDate: DateTime.now(),
-        totalFiles: 1,
-        completedFiles: 0,
-      ),
-    );
+    await _saveRecord(_newRecord(req, DownloadStatusValue.processing));
 
     try {
       await _fetchAndStoreContent(downloadId, req.novelName, req.chapterNumber);
@@ -109,13 +128,16 @@ class DownloadService {
     String novelName,
     int chapterNumber,
   ) async {
-    final content = await chapterApi.getChapterContent(
+    final content = await _api.getChapterContent(
       chapterNumber: chapterNumber,
       novelSlug: novelName,
     );
     if (content.content.isEmpty) {
       throw StateError('Chapter has no content');
     }
+
+    // Removed while it was being fetched: don't leave files behind.
+    if (await _findRecord(downloadId) == null) return;
 
     final dir = await _chapterDir(downloadId);
     await Directory(dir).create(recursive: true);
@@ -143,7 +165,7 @@ class DownloadService {
       'local_${novel}_$chapter'.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
 
   Future<String> _chapterDir(String downloadId) async {
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await _docsDir();
     return p.join(docs.path, 'downloads', downloadId);
   }
 

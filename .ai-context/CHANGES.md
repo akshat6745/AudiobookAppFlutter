@@ -4,6 +4,14 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-22 — Phone audit: battery, downloads, playback start (paused, continue)
+
+- Full findings, measurements, open items and next steps: `docs/APP_AUDIT_2026-12-22.md`.
+- On-device voice: one preload at a time (2500 chars), `TtsEngine.cancelPending()` on chapter switch, stop and 5 s after pause; failure backoff 2-60 s in `AudioCacheManager`.
+- Downloads: queue owned by `downloadsProvider` (`downloadAll`), interrupted ones resume on start.
+- `ChapterTile`/`LumenChapterTile`: row = `onOpen` (text), play button = `onPlay` (starts the voice).
+- Profile builds use the `.dev` app id. New dep: `ffi`.
+
 ## 2026-12-13 — "Ask & characters" sheet
 
 - `widgets/story_sheet.dart`: one bottom sheet with tabs **Ask** (conversation, suggestions, source note) and **Characters** (who you've met before this chapter, tap for aliases/facts/first chapter, search from 10 names). Opened by `StoryButton`: icon in the reader app bar, chip in Now Playing quick actions. Hidden unless the server offers `ask` or has a cast.

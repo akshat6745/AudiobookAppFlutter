@@ -12,6 +12,11 @@ class TtsOfflineException implements Exception {
       'TtsOfflineException: no network connectivity for remote TTS synthesis';
 }
 
+/// The request was dropped by [TtsEngine.cancelPending]; not a failure.
+class TtsCancelledException implements Exception {
+  const TtsCancelledException();
+}
+
 /// Audio produced by a [TtsEngine]: raw bytes plus a format hint so callers
 /// know the correct file extension for the cache (`downloads/<id>/<i>.<ext>`).
 class TtsAudio {
@@ -44,6 +49,15 @@ abstract class TtsEngine {
     required String paragraphVoice,
     required String dialogueVoice,
   });
+
+  /// True when synthesis runs on this phone's CPU: the cache then buffers
+  /// less, one paragraph at a time, and not while paused.
+  bool get isOnDevice => false;
+
+  /// Abandon work queued or running for paragraphs nobody is waiting for any
+  /// more. Their futures fail with [TtsCancelledException]. No-op where each
+  /// request can be cancelled on its own (the remote engine).
+  void cancelPending() {}
 
   /// Release native resources (no-op for the remote engine).
   Future<void> dispose() async {}

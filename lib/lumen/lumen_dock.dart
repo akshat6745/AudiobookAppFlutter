@@ -358,6 +358,9 @@ class _LumenDockState extends ConsumerState<LumenDock>
             radius: twoTier ? 30 : height / 2,
             tint: aura.dominant,
             lite: lite,
+            // Bright covers scroll under the dock; without this its icons
+            // and title vanish on them.
+            scrim: 0.55,
             // The dock is a fixed-height control: cap text growth here.
             // The full player and every screen honour system text size.
             child: MediaQuery.withClampedTextScaling(
@@ -544,7 +547,7 @@ class _PlayingDockContent extends ConsumerWidget {
                           fontWeight: FontWeight.w600,
                           color: LumenColors.ink)),
                   Text(
-                    '${sleep ? '☾ ' : ''}Chapter ${s.chapter?.chapterNumber ?? ''}',
+                    '${sleep ? '☾ ' : ''}${nowPlayingLabel(s.chapter)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: LumenColors.inkMid),
@@ -735,7 +738,7 @@ class _FullPlayer extends ConsumerWidget {
                                     color: LumenColors.ink),
                               ),
                               Text(
-                                'Chapter ${s.chapter?.chapterNumber ?? ''}',
+                                nowPlayingLabel(s.chapter),
                                 style: TextStyle(
                                     fontSize: 12, color: LumenColors.inkMid),
                               ),

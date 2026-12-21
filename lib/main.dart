@@ -106,6 +106,7 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
   /// the root widget to rebuild (keyboard open, orientation change,
   /// dialog open/close, etc.). Cache the router for the app's lifetime.
   late final _router = appRouter(ref);
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -137,6 +138,14 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
         ref.read(audioCacheProvider).updateEngine(engine);
         _reconcileVoicesForEngine(engine);
       }
+    });
+    ref.listenManual(playbackErrorProvider, (_, __) {
+      _messengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text("Couldn't load the audio. Check your connection, "
+              'then press play to try again.'),
+        ));
     });
     ref.listenManual(useSavedAudioProvider, (prev, next) async {
       await ref.read(audioCacheProvider).setUseSavedAudio(next);
@@ -280,6 +289,7 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
       title: 'Audiobook Reader',
       theme: lumen ? buildLumenTheme() : buildTheme(),
       routerConfig: _router,
+      scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
       builder: (context, child) => LumenRoot(router: _router, child: child!),
     );

@@ -27,12 +27,57 @@ class DownloadsState {
 }
 
 class DownloadsNotifier extends StateNotifier<DownloadsState> {
-  DownloadsNotifier() : super(const DownloadsState(isLoading: true)) {
-    refresh();
+  DownloadsNotifier({DownloadService? service})
+      : _service = service ?? downloadService,
+        super(const DownloadsState(isLoading: true)) {
+    _resumeInterrupted();
+  }
+
+  final DownloadService _service;
+
+  /// Chapters still marked as downloading when the app starts were cut off
+  /// (app closed or killed mid-download). Nothing else would ever finish
+  /// them, and their buttons are disabled, so pick them up again.
+  Future<void> _resumeInterrupted() async {
+    await refresh();
+    final cutOff = [
+      for (final d in state.items)
+        if (d.status == DownloadStatusValue.pending ||
+            d.status == DownloadStatusValue.processing)
+          requestFor(d),
+    ];
+    if (cutOff.isNotEmpty) await downloadAll(cutOff);
+  }
+
+  /// The request that fetches [d] again (retry, resume).
+  static DownloadRequest requestFor(DownloadedChapter d) => DownloadRequest(
+        novelName: d.novelName,
+        chapterNumber: d.chapterNumber,
+        narratorVoice: '',
+        dialogueVoice: '',
+      );
+
+  /// Downloads [reqs] one after another and returns how many failed. Runs
+  /// here, not in a screen, so leaving the page doesn't stop the batch.
+  Future<int> downloadAll(List<DownloadRequest> reqs) async {
+    await _service.markQueued(reqs);
+    await refresh();
+    var failed = 0;
+    for (final r in reqs) {
+      if (!await _service.hasRecord(r)) continue; // removed meanwhile
+      try {
+        await _service.startChapterDownload(r);
+      } catch (_) {
+        failed++; // the record says "failed" and offers a retry
+      }
+      await refresh();
+    }
+    return failed;
   }
 
   Future<void> refresh() async {
-    final list = await downloadService.getDownloadedChapters();
+    final list = await _service.getDownloadedChapters();
+    if (!mounted) return;
     state = state.copyWith(items: list, isLoading: false);
   }
 
@@ -48,8 +93,10 @@ class DownloadsNotifier extends StateNotifier<DownloadsState> {
     // audio is generated on-device at playback time. Errors surface via the
     // record's `error` status, so refresh either way.
     String downloadId = '';
+    await _service.markQueued([req]);
+    await refresh(); // the button changes now, not when the network is done
     try {
-      final resp = await downloadService.startChapterDownload(req);
+      final resp = await _service.startChapterDownload(req);
       downloadId = resp.downloadId;
     } finally {
       await refresh();
@@ -58,14 +105,14 @@ class DownloadsNotifier extends StateNotifier<DownloadsState> {
   }
 
   Future<void> deleteDownload(String downloadId) async {
-    await downloadService.deleteDownload(downloadId);
+    await _service.deleteDownload(downloadId);
     await refresh();
   }
 
   /// Re-fetch any missing or corrupt paragraph files for a chapter that's
   /// already marked complete. Returns the count still missing.
   Future<int> repairChapter(String downloadId) async {
-    final missing = await downloadService.repairChapter(downloadId);
+    final missing = await _service.repairChapter(downloadId);
     await refresh();
     return missing;
   }

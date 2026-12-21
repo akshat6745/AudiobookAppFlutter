@@ -13,10 +13,10 @@ class HyperspacePageTransitionsBuilder extends PageTransitionsBuilder {
   const HyperspacePageTransitionsBuilder();
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 520);
+  Duration get transitionDuration => const Duration(milliseconds: 340);
 
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 420);
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 280);
 
   @override
   Widget buildTransitions<T>(
@@ -57,10 +57,11 @@ class _Hyperspace extends ConsumerWidget {
         final a = animation.value;
         final s = secondary.value;
         // Arriving: from deep (small) to the glass plane.
-        final inT = Curves.easeOutCubic.transform(((a - 0.25) / 0.75).clamp(0.0, 1.0));
+        // Starts on the first frame, so the tap is answered at once.
+        final inT = Curves.easeOutCubic.transform(a.clamp(0.0, 1.0));
         // Leaving: past the camera (big, fading).
         final outT = Curves.easeInCubic.transform(s);
-        final scale = (0.55 + 0.45 * inT) * (1 + 0.35 * outT);
+        final scale = (0.7 + 0.3 * inT) * (1 + 0.35 * outT);
         final opacity = inT * (1 - outT);
         final streak = math.sin(math.pi * a.clamp(0.0, 1.0));
         return Stack(

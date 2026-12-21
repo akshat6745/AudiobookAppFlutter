@@ -67,7 +67,7 @@ class ProfileScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: AppSpace.xxl),
-          const _SectionHeader('Offline playback'),
+          const _SectionHeader('Voice'),
           const TtsModeSelector(),
           const SizedBox(height: AppSpace.md),
           const TtsModelDownloadTile(),
@@ -78,7 +78,7 @@ class ProfileScreen extends ConsumerWidget {
           const _SectionHeader('Account'),
           const _LinkGoogleButton(),
           const SizedBox(height: AppSpace.md),
-          FilledButton.tonal(
+          OutlinedButton(
             onPressed: () async {
               await ref.read(authProvider.notifier).logout();
               if (context.mounted) context.go('/login');
@@ -123,7 +123,7 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Account?'),
+        title: const Text('Delete account?'),
         content: Text(
           'This will permanently delete "$user" and all of your saved reading progress. This action cannot be undone.',
         ),
@@ -135,7 +135,7 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete Account'),
+            child: const Text('Delete account'),
           ),
         ],
       ),
@@ -171,7 +171,7 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.delete_forever_outlined),
-      label: Text(_deleting ? 'Deleting account...' : 'Delete Account'),
+      label: Text(_deleting ? 'Deleting account...' : 'Delete account'),
     );
   }
 }
@@ -267,6 +267,7 @@ class _AppearanceSection extends ConsumerWidget {
         if (st.enabled) ...[
           const SizedBox(height: AppSpace.sm),
           SegmentedButton<LumenTierChoice>(
+            expandedInsets: EdgeInsets.zero,
             segments: const [
               ButtonSegment(value: LumenTierChoice.auto, label: Text('Auto')),
               ButtonSegment(value: LumenTierChoice.full, label: Text('Full')),

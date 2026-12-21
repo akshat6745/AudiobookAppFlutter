@@ -46,9 +46,9 @@ class PaginationBar extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         decoration: BoxDecoration(
-          color: AppColors.cardDark,
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: AppColors.outline),
+          border: Border.all(color: Theme.of(context).colorScheme.outline),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.35),

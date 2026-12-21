@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/tts_engine_provider.dart';
 import '../providers/tts_model_download_provider.dart';
+import '../theme/app_theme.dart';
 
 /// Profile tile to download / manage the on-device Kokoro voice model.
 /// Once installed, playback generates audio on-device with no internet.
@@ -16,7 +17,7 @@ class TtsModelDownloadTile extends ConsumerWidget {
 
     final Widget trailing;
     if (installed) {
-      trailing = const Icon(Icons.check_circle, color: Colors.green);
+      trailing = const Icon(Icons.check_circle, color: AppColors.success);
     } else if (download.isBusy) {
       trailing = SizedBox(
         width: 120,
@@ -46,15 +47,16 @@ class TtsModelDownloadTile extends ConsumerWidget {
     }
 
     return Card(
+      margin: EdgeInsets.zero, // lines up with the controls around it
       child: ListTile(
         leading: const Icon(Icons.record_voice_over),
         title: const Text('Offline voice (Kokoro)'),
         subtitle: Text(
           installed
-              ? 'Installed — audio is generated on-device, no internet needed.'
+              ? 'Installed. Books are read aloud on this phone, no internet needed.'
               : download.status == TtsModelDownloadStatus.error
                   ? (download.error ?? 'Download failed.')
-                  : 'High-quality on-device TTS (~300 MB one-time download).',
+                  : 'Listen without internet (about 300 MB, downloaded once).',
         ),
         trailing: trailing,
       ),

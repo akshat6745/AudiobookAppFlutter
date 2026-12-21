@@ -11,6 +11,7 @@ import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
 import '../providers/download_providers.dart';
 import '../providers/library_provider.dart';
+import '../providers/tts_engine_provider.dart';
 import '../router.dart';
 import '../services/offline_content_service.dart';
 import '../theme/app_theme.dart';
@@ -43,6 +44,20 @@ class DownloadsScreen extends ConsumerWidget {
                   'Downloads',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
+                // Downloads hold the text; the voice needs its own model.
+                if (ref.watch(ttsModelPathsProvider).hasValue &&
+                    ref.watch(ttsModelPathsProvider).value == null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppSpace.sm),
+                    child: Text(
+                      'Ready to read offline. To listen offline too, get the '
+                      'offline voice in the You tab.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -331,6 +346,14 @@ class _ChapterRow extends ConsumerWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (item.status == DownloadStatusValue.error)
+            IconButton(
+              tooltip: 'Try again',
+              icon: const Icon(Icons.refresh, color: AppColors.accent),
+              onPressed: () => ref
+                  .read(downloadsProvider.notifier)
+                  .downloadAll([DownloadsNotifier.requestFor(item)]),
+            ),
           if (hasGaps)
             IconButton(
               tooltip: 'Retry missing paragraphs',
@@ -395,9 +418,9 @@ class _ChapterRow extends ConsumerWidget {
         return 'Ready offline';
       case DownloadStatusValue.processing:
       case DownloadStatusValue.pending:
-        return 'Preparing…';
+        return 'Downloading…';
       case DownloadStatusValue.error:
-        return 'Failed';
+        return "Couldn't download";
     }
   }
 

@@ -17,6 +17,7 @@ class LumenGlass extends StatelessWidget {
     this.padding,
     this.strength = 1,
     this.blurBehind = true,
+    this.scrim = 0,
   });
 
   final Widget child;
@@ -32,6 +33,10 @@ class LumenGlass extends StatelessWidget {
   /// For glass that sits on the slow aura, where a blur is invisible but
   /// costs a full-screen-sized pass every frame.
   final bool blurBehind;
+
+  /// 0..1 darkening of the blurred backdrop, for glass that floats over
+  /// content of any brightness and must keep its text readable.
+  final double scrim;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +68,12 @@ class LumenGlass extends StatelessWidget {
     } else if (!lite) {
       body = BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: body,
+        child: scrim == 0
+            ? body
+            : ColoredBox(
+                color: Colors.black.withValues(alpha: scrim * strength),
+                child: body,
+              ),
       );
     } else {
       body = DecoratedBox(

@@ -19,6 +19,7 @@ class ChapterTile extends ConsumerWidget {
     required this.isLastRead,
     this.isRead = false,
     required this.download,
+    required this.onOpen,
     required this.onPlay,
     required this.onDownload,
   });
@@ -27,6 +28,8 @@ class ChapterTile extends ConsumerWidget {
   final bool isLastRead;
   final bool isRead;
   final DownloadedChapter? download;
+  /// Tapping the row opens the text; the play button also starts the voice.
+  final VoidCallback onOpen;
   final VoidCallback onPlay;
   final VoidCallback onDownload;
 
@@ -46,6 +49,7 @@ class ChapterTile extends ConsumerWidget {
             isRead: isRead,
             downloaded: downloaded,
             downloading: downloading,
+            onOpen: onOpen,
             onPlay: onPlay,
             onDownload: onDownload,
           ),
@@ -118,12 +122,13 @@ class ChapterTile extends ConsumerWidget {
               onPressed: downloaded || downloading ? null : onDownload,
             ),
             IconButton(
+              tooltip: 'Play chapter ${chapter.chapterNumber}',
               icon: const Icon(Icons.play_arrow, color: AppColors.primary),
               onPressed: onPlay,
             ),
           ],
         ),
-        onTap: onPlay,
+        onTap: onOpen,
       ),
     );
   }

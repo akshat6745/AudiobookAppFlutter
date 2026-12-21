@@ -20,6 +20,7 @@ class ChapterListBody extends StatelessWidget {
     required this.scrollController,
     required this.onRetry,
     required this.findDownload,
+    required this.onOpen,
     required this.onPlay,
     required this.onDownload,
     this.header,
@@ -36,6 +37,7 @@ class ChapterListBody extends StatelessWidget {
   final ScrollController scrollController;
   final VoidCallback onRetry;
   final DownloadedChapter? Function(Chapter) findDownload;
+  final void Function(Chapter) onOpen;
   final void Function(Chapter) onPlay;
   final Future<void> Function(Chapter) onDownload;
 
@@ -91,6 +93,7 @@ class ChapterListBody extends StatelessWidget {
           // Chapters before the one you're on count as read.
           isRead: lastChapter != null && ch.chapterNumber < lastChapter!,
           download: findDownload(ch),
+          onOpen: () => onOpen(ch),
           onPlay: () => onPlay(ch),
           onDownload: () => onDownload(ch),
         );

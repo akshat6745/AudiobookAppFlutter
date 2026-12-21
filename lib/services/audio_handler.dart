@@ -216,6 +216,11 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
 
   int? get currentIndex => _currentIndex;
 
+  /// The newest [playParagraph] ended without audio (network or voice
+  /// error), as opposed to being paused or replaced by a newer one.
+  bool get lastLoadFailed => _lastLoadFailed;
+  bool _lastLoadFailed = false;
+
   /// Read-only playback facts for visuals (Lumen orb / word light). They
   /// never drive playback decisions.
   Duration get position => _player.position;
@@ -270,6 +275,8 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       _loadedIndex = null;
       _lastCompletedIndex = null;
       _wantsPlayback = true;
+      _lastLoadFailed = false;
+      cache.setPlaybackActive(true);
       _emitPlaybackState(isLoading: true);
 
       // Silence whatever is currently playing without clearing _wantsPlayback.
@@ -287,6 +294,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       if (!current()) return false;
 
       if (audio == null || !audio.isValid) {
+        _lastLoadFailed = _wantsPlayback;
         _wantsPlayback = false;
         _emitPlaybackState(isLoading: false);
         return false;
@@ -347,6 +355,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       // A superseded request failing (e.g. the stuck one that was just
       // restarted) must not touch the newer request's state.
       if (!current()) return false;
+      _lastLoadFailed = _wantsPlayback;
       _wantsPlayback = false;
       _emitPlaybackState(isLoading: false);
       return false;
@@ -367,6 +376,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   Future<void> play() async {
     _wantsPlayback = true;
     _transientInterruption = false;
+    cache.setPlaybackActive(true);
 
     // 1. If a paragraph load is already in flight (e.g. paused while the next
     //    paragraph was being fetched/synthesized), flipping _wantsPlayback
@@ -425,6 +435,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> pause() async {
     _wantsPlayback = false;
+    cache.setPlaybackActive(false);
     await _player.pause();
     _emitPlaybackState();
   }
@@ -459,6 +470,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     _loadedIndex = null;
     _lastCompletedIndex = null;
     _paragraphs = const [];
+    cache.cancelPendingWork();
     await _player.stop();
     // Drop the current MediaItem so the OS notification / lock-screen
     // controls can be dismissed cleanly.

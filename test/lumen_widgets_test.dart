@@ -77,6 +77,7 @@ void main() {
     testWidgets('Lumen surfaces build on ${tier.name}', (t) async {
       final semantics = t.ensureSemantics();
       var played = 0;
+      var opened = 0;
       await t.pumpWidget(_app(
         Stack(children: [
           const LumenAuraField(),
@@ -90,6 +91,7 @@ void main() {
               isRead: false,
               downloaded: true,
               downloading: false,
+              onOpen: () => opened++,
               onPlay: () => played++,
               onDownload: () {},
             ),
@@ -105,7 +107,9 @@ void main() {
       expect(find.text('card'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('3 books finished')), findsOneWidget);
       await t.tap(find.text('The Storm'));
-      expect(played, 1);
+      expect((opened, played), (1, 0));
+      await t.tap(find.byTooltip('Play chapter 3'));
+      expect((opened, played), (1, 1));
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       semantics.dispose();

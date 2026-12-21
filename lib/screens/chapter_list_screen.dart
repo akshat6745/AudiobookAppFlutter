@@ -213,6 +213,20 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   }
 
   Future<void> _startDownload(Chapter chapter) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(downloadsProvider.notifier)
+          .startDownload(_downloadRequest(chapter));
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(
+        content: Text("Couldn't download chapter ${chapter.chapterNumber}. "
+            'Check your connection and try again.'),
+      ));
+    }
+  }
+
+  DownloadRequest _downloadRequest(Chapter chapter) {
     // Hindi chapters are generated with the Hindi voice for both roles.
     final hindi = isMostlyDevanagari(chapter.chapterTitle);
     final narrator = hindi
@@ -221,16 +235,12 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
     final dialogue = hindi
         ? ref.read(hindiVoiceProvider)
         : ref.read(dialogueVoiceProvider);
-    await ref
-        .read(downloadsProvider.notifier)
-        .startDownload(
-          DownloadRequest(
-            novelName: widget.novel.slug,
-            chapterNumber: chapter.chapterNumber,
-            narratorVoice: narrator,
-            dialogueVoice: dialogue,
-          ),
-        );
+    return DownloadRequest(
+      novelName: widget.novel.slug,
+      chapterNumber: chapter.chapterNumber,
+      narratorVoice: narrator,
+      dialogueVoice: dialogue,
+    );
   }
 
   /// Where "Listen" starts: the server's position, else the first chapter.
@@ -250,8 +260,18 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   }
 
   /// Read-along: open the text at the position and start the voice there.
-  Future<void> _listen(ReadingPosition? pos) async {
+  Future<void> _listen(ReadingPosition? pos) {
     final (chapter, paragraph) = _listenTarget(pos);
+    return _playFrom(chapter, paragraph);
+  }
+
+  /// A chapter's play button: from its start, or from the saved paragraph
+  /// when it is the chapter being read.
+  Future<void> _playChapter(Chapter chapter, ReadingPosition? pos) => _playFrom(
+      chapter,
+      pos?.chapter == chapter.chapterNumber ? pos?.paragraph ?? 0 : 0);
+
+  Future<void> _playFrom(Chapter chapter, int paragraph) async {
     _openReader(chapter, startParagraph: paragraph);
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -292,15 +312,11 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
       return;
     }
     setState(() => _downloadingNext = true);
-    var failed = 0;
-    for (final n in targets) {
-      try {
-        await _startDownload(_findChapter(n) ??
-            Chapter(chapterNumber: n, chapterTitle: 'Chapter $n'));
-      } catch (_) {
-        failed++;
-      }
-    }
+    final failed = await ref.read(downloadsProvider.notifier).downloadAll([
+      for (final n in targets)
+        _downloadRequest(_findChapter(n) ??
+            Chapter(chapterNumber: n, chapterTitle: 'Chapter $n')),
+    ]);
     if (!mounted) return;
     setState(() => _downloadingNext = false);
     final ok = targets.length - failed;
@@ -439,7 +455,8 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
                   scrollController: _scroll,
                   onRetry: () => _loadPage(_currentPage),
                   findDownload: (ch) => _findDownload(downloadItems, ch),
-                  onPlay: (ch) => _openReader(ch),
+                  onOpen: (ch) => _openReader(ch),
+                  onPlay: (ch) => _playChapter(ch, position),
                   onDownload: _startDownload,
                   header: BookHeader(
                     novel: widget.novel,
@@ -474,7 +491,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
                   ),
                 ),
               ),
-              PaginationBar(
+              if (_totalPages > 1) PaginationBar(
                 currentPage: _currentPage,
                 totalPages: _totalPages,
                 isLoading: _isLoading,

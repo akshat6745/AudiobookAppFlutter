@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'aura_palette.dart';
+import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 
 /// Downloads tile fill (§4.5): liquid light rising to the downloaded share.
@@ -25,13 +26,16 @@ class LiquidFill extends ConsumerStatefulWidget {
   ConsumerState<LiquidFill> createState() => _LiquidFillState();
 }
 
-class _LiquidFillState extends ConsumerState<LiquidFill>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _wave = AnimationController(
-      vsync: this, duration: const Duration(seconds: 3));
+class _LiquidFillState extends ConsumerState<LiquidFill> {
+  /// 0..1 through one wave (3 s), on the shared 30 fps clock rather than
+  /// every display frame.
+  final _wave = ValueNotifier<double>(0);
+  late final FramePacer _pacer = FramePacer(
+      (t) => _wave.value = (t.inMilliseconds % 3000) / 3000);
 
   @override
   void dispose() {
+    _pacer.dispose();
     _wave.dispose();
     super.dispose();
   }
@@ -41,11 +45,7 @@ class _LiquidFillState extends ConsumerState<LiquidFill>
     final aura = ref.watch(currentAuraProvider);
     final animate =
         widget.flowing && lumenTierOf(context, ref) == LumenTier.full;
-    if (animate && !_wave.isAnimating) {
-      _wave.repeat();
-    } else if (!animate && _wave.isAnimating) {
-      _wave.stop();
-    }
+    animate ? _pacer.start() : _pacer.stop();
     return Semantics(
       value: '${(widget.fill * 100).round()}% downloaded',
       child: TweenAnimationBuilder<double>(
@@ -93,6 +93,8 @@ class _LiquidPainter extends CustomPainter {
       path.lineTo(x, top + math.sin(x / size.width * 4 * math.pi + ph) * amp);
     }
     path
+      ..lineTo(size.width,
+          top + math.sin(4 * math.pi + ph) * amp) // square right edge
       ..lineTo(size.width, size.height)
       ..close();
     canvas.drawPath(

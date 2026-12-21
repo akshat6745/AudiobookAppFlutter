@@ -17,6 +17,7 @@ class LumenChapterTile extends ConsumerStatefulWidget {
     required this.isRead,
     required this.downloaded,
     required this.downloading,
+    required this.onOpen,
     required this.onPlay,
     required this.onDownload,
   });
@@ -26,6 +27,7 @@ class LumenChapterTile extends ConsumerStatefulWidget {
   final bool isRead;
   final bool downloaded;
   final bool downloading;
+  final VoidCallback onOpen;
   final VoidCallback onPlay;
   final VoidCallback onDownload;
 
@@ -72,7 +74,7 @@ class _LumenChapterTileState extends ConsumerState<LumenChapterTile>
                   ? 'Downloaded'
                   : null,
       child: InkWell(
-        onTap: widget.onPlay,
+        onTap: widget.onOpen,
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,

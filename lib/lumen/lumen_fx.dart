@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sensors_plus/sensors_plus.dart';
@@ -57,16 +58,30 @@ class FramePacer {
   void start() {
     if (!_active.add(this)) return;
     _start = _clock.elapsed;
-    _timer ??= Timer.periodic(
+    _life ??= AppLifecycleListener(onHide: _halt, onShow: _run);
+    _run();
+  }
+
+  // Nothing is drawn while the app is hidden, but narration keeps the
+  // process alive, so the clock has to stop itself.
+  static AppLifecycleListener? _life;
+
+  static void _halt() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  static void _run() {
+    if (_active.isEmpty || _timer != null) return;
+    final s = WidgetsBinding.instance.lifecycleState;
+    if (s == AppLifecycleState.hidden || s == AppLifecycleState.paused) return;
+    _timer = Timer.periodic(
         const Duration(milliseconds: 1000 ~/ _rate), (_) => _beat());
   }
 
   void stop() {
     _active.remove(this);
-    if (_active.isEmpty) {
-      _timer?.cancel();
-      _timer = null;
-    }
+    if (_active.isEmpty) _halt();
   }
 
   void dispose() => stop();
@@ -166,6 +181,25 @@ class LumenTilt {
   static void acquire() {
     if (_users++ > 0) return;
     _pacer.start();
+    _life ??= AppLifecycleListener(
+      onHide: _unlisten,
+      onShow: () {
+        if (_users > 0) _listen();
+      },
+    );
+    _listen();
+  }
+
+  // The sensor is off while the app is hidden (screen off, listening).
+  static AppLifecycleListener? _life;
+
+  static void _unlisten() {
+    _sub?.cancel();
+    _sub = null;
+  }
+
+  static void _listen() {
+    if (_sub != null) return;
     try {
       // 20 Hz is plenty for a smoothed parallax and a quarter of the
       // sensor wakeups of the UI rate.
@@ -186,8 +220,7 @@ class LumenTilt {
     if (--_users > 0) return;
     _pacer.stop();
     _users = 0;
-    _sub?.cancel();
-    _sub = null;
+    _unlisten();
     value.value = Offset.zero;
   }
 }

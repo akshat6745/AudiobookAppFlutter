@@ -78,11 +78,65 @@ class AudioCacheManager {
   bool _useSavedAudio = false;
   final SavedChapterAudio _savedAudio;
 
-  // Preload pump: keep _config.preloadCharacterThreshold characters of upcoming
+  // Preload pump: keep _preloadChars characters of upcoming
   // audio (paragraphs after _preloadAnchor, not counting it) ready or generating.
   int _preloadAnchor = -1;
   List<String> _preloadParagraphs = const [];
   Timer? _preloadTimer;
+
+  int get _preloadChars => _engine.isOnDevice
+      ? min(_config.onDevicePreloadCharacters, _config.preloadCharacterThreshold)
+      : _config.preloadCharacterThreshold;
+  int get _maxPreloads =>
+      _engine.isOnDevice ? 1 : _config.maxConcurrentPreloads;
+
+  /// Failed loads in a row, and the pending retry. While a retry is pending
+  /// the pump stays idle: a dead server fails in milliseconds, and retrying
+  /// at once would spin the CPU and radio for as long as it stays down.
+  int _loadFailures = 0;
+  Timer? _retryTimer;
+
+  bool _playbackActive = true;
+  Timer? _pauseTimer;
+
+  /// Whether the listener wants audio. Paused: the on-device engine stops
+  /// generating and failed preloads aren't retried.
+  void setPlaybackActive(bool active) {
+    if (_playbackActive == active) return;
+    _playbackActive = active;
+    _pauseTimer?.cancel();
+    if (!active && _engine.isOnDevice) {
+      // A long paragraph can take over a minute of full CPU. Drop it unless
+      // this turns out to be a quick pause; it is generated again on play.
+      _pauseTimer = Timer(_config.onDevicePauseGrace, _engine.cancelPending);
+    }
+    if (active) {
+      _clearFailures();
+      _pumpPreload();
+    }
+  }
+
+  /// Playback stopped: drop queued and running work. Finished audio stays.
+  void cancelPendingWork() => _startNewSession();
+
+  void _clearFailures() {
+    _loadFailures = 0;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  void _onLoadFailed() {
+    _loadFailures++;
+    final wait = _config.preloadRetryBase * (1 << min(_loadFailures - 1, 5));
+    _retryTimer?.cancel();
+    _retryTimer = Timer(
+      wait > const Duration(minutes: 1) ? const Duration(minutes: 1) : wait,
+      () {
+        _retryTimer = null;
+        _pumpPreload();
+      },
+    );
+  }
 
   /// Optional override for the audio cache directory. When provided the
   /// manager writes WAV/MP3 files here instead of the platform temp dir.
@@ -202,6 +256,13 @@ class AudioCacheManager {
       }
     }
 
+    // The listener is waiting for this paragraph: on-device work for any
+    // other one would only hold it up (the engine runs one at a time).
+    if (_engine.isOnDevice && _activeRequests.isNotEmpty) {
+      _preloadAnchor = -1; // set again once this paragraph is ready
+      _engine.cancelPending();
+    }
+
     final data = await _loadAudioForParagraph(
       paragraphIndex,
       paragraphText,
@@ -260,6 +321,8 @@ class AudioCacheManager {
     _preloadTimer = null;
     _preloadAnchor = -1;
     _preloadParagraphs = const [];
+    _clearFailures();
+    _engine.cancelPending();
     // Old chapter's network requests are useless now — cancel them so the
     // server isn't busy generating them while the new chapter waits.
     for (final s in _streams.values) {
@@ -341,6 +404,7 @@ class AudioCacheManager {
       }
 
       if (entry.isValid) {
+        _clearFailures();
         if (!completer.isCompleted) completer.complete();
         return entry;
       } else {
@@ -351,6 +415,11 @@ class AudioCacheManager {
     } catch (e) {
       entry.isLoading = false;
       entry.audioReceived = false;
+      if (gen == _generation &&
+          e is! TtsCancelledException &&
+          identical(_activeRequests[key], completer)) {
+        _onLoadFailed();
+      }
       if (!completer.isCompleted) completer.completeError(e);
       return null;
     } finally {
@@ -585,7 +654,7 @@ class AudioCacheManager {
     });
   }
 
-  /// Keep [AudioCacheConfig.preloadCharacterThreshold] characters of *upcoming*
+  /// Keep [_preloadChars] characters of *upcoming*
   /// audio (paragraphs after [_preloadAnchor], not counting it) ready or being
   /// generated, generating up to [AudioCacheConfig.maxConcurrentPreloads]
   /// paragraphs at once (see that field's doc for why this is safe for both
@@ -596,13 +665,15 @@ class AudioCacheManager {
     final anchor = _preloadAnchor;
     final paras = _preloadParagraphs;
     if (anchor < 0 || paras.isEmpty) return;
+    if (_retryTimer != null) return; // backing off after a failure
+    if (!_playbackActive && (_engine.isOnDevice || _loadFailures > 0)) return;
 
     var bufferedChars = 0;
     var inFlightCount = 0;
     final toStart = <int>[];
 
     for (var i = anchor + 1; i < paras.length; i++) {
-      if (bufferedChars >= _config.preloadCharacterThreshold) break;
+      if (bufferedChars >= _preloadChars) break;
 
       final key = _keyFor(i);
       final cached = _cache[key];
@@ -612,7 +683,7 @@ class AudioCacheManager {
       if (ready || loading) {
         bufferedChars += paras[i].length;
         if (loading) inFlightCount++;
-      } else if (inFlightCount + toStart.length < _config.maxConcurrentPreloads) {
+      } else if (inFlightCount + toStart.length < _maxPreloads) {
         // Tentatively commit to starting this one now, counting its chars
         // toward the target immediately — otherwise a full concurrency
         // window of "about to start" paragraphs wouldn't stop the scan from
@@ -638,7 +709,7 @@ class AudioCacheManager {
     if (paras.isEmpty) return currentIndex + 1;
     var chars = 0;
     var i = currentIndex + 1;
-    while (i < paras.length && chars < _config.preloadCharacterThreshold) {
+    while (i < paras.length && chars < _preloadChars) {
       chars += paras[i].length;
       i++;
     }

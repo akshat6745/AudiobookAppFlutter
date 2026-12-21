@@ -789,16 +789,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final dialogue = hindi
         ? ref.read(hindiVoiceProvider)
         : ref.read(dialogueVoiceProvider);
-    await ref
-        .read(downloadsProvider.notifier)
-        .startDownload(
-          DownloadRequest(
-            novelName: widget.novel.slug,
-            chapterNumber: _chapter.chapterNumber,
-            narratorVoice: narrator,
-            dialogueVoice: dialogue,
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(downloadsProvider.notifier)
+          .startDownload(
+            DownloadRequest(
+              novelName: widget.novel.slug,
+              chapterNumber: _chapter.chapterNumber,
+              narratorVoice: narrator,
+              dialogueVoice: dialogue,
+            ),
+          );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Couldn't download this chapter. "
+            'Check your connection and try again.',
           ),
-        );
+        ),
+      );
+    }
   }
 
   void _showSettings(BuildContext context) {

@@ -146,6 +146,9 @@ class _Hero extends ConsumerStatefulWidget {
 class _HeroState extends ConsumerState<_Hero> with _TiltUser {
   bool _flipped = false;
 
+  /// Resume was tapped and the chapter is still loading.
+  bool _starting = false;
+
   void _flip() => setState(() => _flipped = !_flipped);
 
   Chapter get _chapter => Chapter(
@@ -166,6 +169,8 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
       lumenToggle(ref);
       return;
     }
+    if (_starting) return;
+    setState(() => _starting = true);
     final messenger = ScaffoldMessenger.of(context);
     coord
         .playChapterParagraph(
@@ -174,6 +179,8 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
       messenger.showSnackBar(const SnackBar(
           content: Text("Couldn't load that chapter. "
               'Check your connection and try again.')));
+    }).whenComplete(() {
+      if (mounted) setState(() => _starting = false);
     });
   }
 
@@ -334,13 +341,19 @@ class _HeroState extends ConsumerState<_Hero> with _TiltUser {
                 alignment: Alignment.center,
                 children: [
                   const OrbVisual(size: 96),
-                  Icon(
-                    isLoaded && isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    color: Colors.white.withValues(alpha: 0.9),
-                    size: 30,
-                  ),
+                  if (_starting && !isLoaded)
+                    const SizedBox.square(
+                      dimension: 26,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  else
+                    Icon(
+                      isLoaded && isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: Colors.white.withValues(alpha: 0.9),
+                      size: 30,
+                    ),
                 ],
               ),
             ),
@@ -430,11 +443,12 @@ class _OrbitState extends ConsumerState<_Orbit>
     if (delta.abs() < 0.5) {
       widget.onOpen(widget.books[i]);
     } else {
-      // One tap: bring the book to the front, then open it. (`then` only
-      // fires if the spin finishes — a drag that interrupts it cancels.)
+      // One tap: the book spins to the front and opens on the way, without
+      // waiting for the spring to settle. A drag meanwhile cancels it.
       final book = widget.books[i];
-      _snapTo((cur + delta).roundToDouble(), 0).then((_) {
-        if (mounted) widget.onOpen(book);
+      _snapTo((cur + delta).roundToDouble(), 0);
+      Future.delayed(const Duration(milliseconds: 160), () {
+        if (mounted && _pos.isAnimating) widget.onOpen(book);
       });
     }
   }

@@ -44,5 +44,11 @@ class SherpaOnnxTtsEngine implements TtsEngine {
       throw UnsupportedError('On-device TTS is not available on the web');
 
   @override
+  bool get isOnDevice => true;
+
+  @override
+  void cancelPending() {}
+
+  @override
   Future<void> dispose() async {}
 }

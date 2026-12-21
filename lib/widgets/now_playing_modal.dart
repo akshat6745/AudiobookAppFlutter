@@ -225,8 +225,8 @@ class _Header extends ConsumerWidget {
               Text(
                 chapter == null
                     ? ''
-                    : 'Chapter ${chapter.chapterNumber}'
-                        '${chapter.chapterTitle.isEmpty ? '' : ' · ${chapter.chapterTitle}'}',
+                    : '${nowPlayingLabel(chapter)}'
+                        '${chapter.chapterTitle.isEmpty || chapter.chapterNumber == PlaybackCoordinator.recapChapterNumber ? '' : ' · ${chapter.chapterTitle}'}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(

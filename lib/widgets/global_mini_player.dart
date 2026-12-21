@@ -106,8 +106,8 @@ class GlobalMiniPlayer extends ConsumerWidget {
                                   ],
                                   Expanded(
                                     child: Text(
-                                      'Chapter ${audioState.chapter?.chapterNumber ?? ''}'
-                                      '${(audioState.chapter?.chapterTitle ?? '').isEmpty ? '' : ' · ${audioState.chapter!.chapterTitle}'}',
+                                      '${nowPlayingLabel(audioState.chapter)}'
+                                      '${(audioState.chapter?.chapterTitle ?? '').isEmpty || coord.isPlayingRecap ? '' : ' · ${audioState.chapter!.chapterTitle}'}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(

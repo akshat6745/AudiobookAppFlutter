@@ -58,6 +58,12 @@ android {
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "Speaking Books Dev")
         }
+        // Optimised build for performance checks: same dev app, never the
+        // store app's package id.
+        getByName("profile") {
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "Speaking Books Dev")
+        }
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")

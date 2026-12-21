@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/library_provider.dart';
 import '../providers/progress_providers.dart';
 import 'aura_palette.dart';
+import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
 
@@ -34,13 +35,18 @@ class ConstellationAvatar extends ConsumerStatefulWidget {
       _ConstellationAvatarState();
 }
 
-class _ConstellationAvatarState extends ConsumerState<ConstellationAvatar>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _twinkle = AnimationController(
-      vsync: this, duration: const Duration(seconds: 6));
+class _ConstellationAvatarState extends ConsumerState<ConstellationAvatar> {
+  /// 0..1 through one twinkle (6 s), on the shared clock at 15 fps.
+  final _twinkle = ValueNotifier<double>(0);
+  bool _played = false;
+  late final FramePacer _pacer = FramePacer((t) {
+    _twinkle.value = (t.inMilliseconds % 6000) / 6000;
+    if (t > const Duration(seconds: 18)) _pacer.stop();
+  }, fps: 15);
 
   @override
   void dispose() {
+    _pacer.dispose();
     _twinkle.dispose();
     super.dispose();
   }
@@ -50,14 +56,13 @@ class _ConstellationAvatarState extends ConsumerState<ConstellationAvatar>
     final stars = ref.watch(finishedBooksProvider);
     final aura = ref.watch(currentAuraProvider);
     final animate = lumenTierOf(context, ref) == LumenTier.full;
-    if (animate && !_twinkle.isAnimating) {
-      // A few cycles after opening, then still (idle = no work).
-      _twinkle.repeat();
-      Future.delayed(const Duration(seconds: 18), () {
-        if (mounted) _twinkle.stop();
-      });
-    } else if (!animate && _twinkle.isAnimating) {
-      _twinkle.stop();
+    if (animate && !_played) {
+      // A few cycles after opening, then still (idle = no work). Once: a
+      // rebuild must not start it again.
+      _played = true;
+      _pacer.start();
+    } else if (!animate) {
+      _pacer.stop();
     }
     return Semantics(
       label: stars == 1 ? '1 book finished' : '$stars books finished',

@@ -166,7 +166,10 @@ class PlaybackCoordinator {
   /// Idempotent: if the chapter is already loaded with the same novel, this
   /// returns early without resetting `currentIndex` so an in-progress
   /// playback keeps its highlight.
-  Future<void> loadChapter({
+  ///
+  /// Returns false when a newer load replaced this one while it was
+  /// fetching: the last tap wins, whatever order the network answers in.
+  Future<bool> loadChapter({
     required Novel novel,
     required Chapter chapter,
     List<String>? initialContent,
@@ -174,6 +177,7 @@ class PlaybackCoordinator {
   }) async {
     // Loading a real chapter (tap elsewhere, Resume) ends a recap early.
     _recapResume = null;
+    final load = ++_loadSeq;
     var resolvedChapter = chapter;
     final current = _ref.read(audioStateProvider);
     final alreadyLoaded =
@@ -198,6 +202,7 @@ class PlaybackCoordinator {
         content = initialContent;
       } else {
         final resolved = await _resolveContent(novel, chapter);
+        if (load != _loadSeq) return false;
         content = resolved.content;
         // Callers that only know the chapter number (auto-advance, resume
         // from server progress) pass a "Chapter N" placeholder title; the
@@ -256,7 +261,10 @@ class PlaybackCoordinator {
     if (autoPlay && prepared.isNotEmpty) {
       await playParagraph(0);
     }
+    return true;
   }
+
+  int _loadSeq = 0;
 
   /// Atomic "play this paragraph in this chapter" operation. Used by the
   /// reader screen so taps don't race with chapter loading — guarantees
@@ -269,8 +277,9 @@ class PlaybackCoordinator {
     required int paragraphIndex,
     List<String>? content,
   }) async {
-    await loadChapter(novel: novel, chapter: chapter, initialContent: content);
-    await playParagraph(paragraphIndex);
+    final loaded = await loadChapter(
+        novel: novel, chapter: chapter, initialContent: content);
+    if (loaded) await playParagraph(paragraphIndex);
   }
 
   /// Applies the voices remembered for [slug], if any, and only when they
@@ -346,6 +355,9 @@ class PlaybackCoordinator {
     // while the newer one is already playing — don't report "stopped".
     final live = _handler.playbackState.valueOrNull?.playing ?? false;
     _ref.read(audioStateProvider.notifier).setIsPlaying(ok || live);
+    if (!ok && !live && _handler.lastLoadFailed) {
+      _ref.read(playbackErrorProvider.notifier).state++;
+    }
     _pushWidgetState();
   }
 
@@ -418,6 +430,7 @@ class PlaybackCoordinator {
   /// resets the UI-facing audio state so the mini-player and any
   /// paragraph highlights disappear.
   Future<void> stop() async {
+    _loadSeq++; // a chapter still loading must not start after this
     _recapResume = null;
     _ref.read(sleepTimerProvider.notifier).cancel();
     await _ref.read(progressProvider.notifier).flush();
@@ -466,6 +479,7 @@ class PlaybackCoordinator {
     final novel = s.novel;
     final chapter = s.chapter;
     if (novel == null || chapter == null) return;
+    _ref.read(audioStateProvider.notifier).setIsLoading(true);
     try {
       final next = Chapter(
         chapterNumber: chapter.chapterNumber + 1,
@@ -476,9 +490,27 @@ class PlaybackCoordinator {
       // End of book or fetch error — stop playback.
       await _handler.pause();
       _ref.read(audioStateProvider.notifier).setIsPlaying(false);
+      final total = novel.chapterCount;
+      if (total == null || chapter.chapterNumber < total) {
+        _ref.read(playbackErrorProvider.notifier).state++;
+      }
+    } finally {
+      _ref.read(audioStateProvider.notifier).setIsLoading(false);
     }
   }
 }
+
+/// "Chapter 7", or the recap's title (a recap is not a numbered chapter).
+String nowPlayingLabel(Chapter? c) {
+  if (c == null) return '';
+  return c.chapterNumber == PlaybackCoordinator.recapChapterNumber
+      ? c.chapterTitle
+      : 'Chapter ${c.chapterNumber}';
+}
+
+/// Counts paragraphs/chapters that could not be loaded; main.dart shows a
+/// message on each change.
+final playbackErrorProvider = StateProvider<int>((_) => 0);
 
 final playbackCoordinatorProvider = Provider<PlaybackCoordinator>(
   (ref) => PlaybackCoordinator(ref),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/tts_engine_provider.dart';
+import '../theme/app_theme.dart';
 
 /// Profile screen control letting the user force online or offline voice
 /// generation, or leave it on [TtsMode.auto] (prefer on-device once the
@@ -24,6 +25,7 @@ class TtsModeSelector extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SegmentedButton<TtsMode>(
+          expandedInsets: EdgeInsets.zero,
           showSelectedIcon: !savedReady,
           segments: [
             const ButtonSegment(
@@ -44,7 +46,7 @@ class TtsModeSelector extends ConsumerWidget {
             if (savedReady)
               const ButtonSegment(
                 value: TtsMode.saved,
-                label: Text('R2'),
+                label: Text('Recorded'),
                 icon: Icon(Icons.library_music_outlined),
               ),
           ],
@@ -59,7 +61,7 @@ class TtsModeSelector extends ConsumerWidget {
         const SizedBox(height: 6),
         Text(
           _description(shown, modelInstalled, savedReady && mode == TtsMode.saved),
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
         ),
       ],
     );
@@ -68,19 +70,18 @@ class TtsModeSelector extends ConsumerWidget {
   String _description(TtsMode mode, bool modelInstalled, bool playingSaved) {
     switch (mode) {
       case TtsMode.online:
-        return 'Always uses the deployed backend, even if the offline '
-            'model is installed.';
+        return 'Always streams the online voices. Needs internet.';
       case TtsMode.offline:
         return modelInstalled
-            ? 'Always generates on-device — no network used.'
-            : 'Offline model not downloaded yet — using the backend until '
-                'it is.';
+            ? 'Always uses the offline voice. No internet needed.'
+            : 'The offline voice is not downloaded yet, so online voices '
+                'are used until it is.';
       case TtsMode.auto:
-        return 'Uses the on-device model when installed, otherwise the '
-            'backend.';
+        return 'Uses the offline voice when it is installed, otherwise '
+            'online voices.';
       case TtsMode.saved:
         return playingSaved
-            ? 'Plays the recorded R2 audio for this chapter.'
+            ? 'Plays the recorded narration for this chapter.'
             : 'Recorded audio is not ready for this chapter.';
     }
   }

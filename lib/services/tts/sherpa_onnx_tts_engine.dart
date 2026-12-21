@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
@@ -74,6 +76,25 @@ class SherpaOnnxTtsEngine implements TtsEngine {
   int _nextId = 0;
   final Map<int, Completer<TtsAudio>> _pending = {};
 
+  /// Requests with an id below this are cancelled. Lives in native memory so
+  /// the worker sees a change while it is inside the blocking native call.
+  /// Never freed: the worker may still read it, and it is one int per engine.
+  final Pointer<Int64> _cancelBelow = calloc<Int64>();
+
+  @override
+  bool get isOnDevice => true;
+
+  @override
+  void cancelPending() {
+    if (_pending.isEmpty) return;
+    _cancelBelow.value = _nextId;
+    final dropped = _pending.values.toList();
+    _pending.clear();
+    for (final c in dropped) {
+      c.completeError(const TtsCancelledException());
+    }
+  }
+
   Future<void> _ensureWorker() {
     final existing = _ready;
     if (existing != null) return existing.future;
@@ -104,6 +125,7 @@ class SherpaOnnxTtsEngine implements TtsEngine {
         'dictDir': paths.dictDir,
         'lexicon': paths.lexicon,
         'numThreads': numThreads,
+        'cancelBelow': _cancelBelow.address,
       });
       return;
     }
@@ -198,12 +220,15 @@ void _workerMain(SendPort toMain) {
   toMain.send(cmd.sendPort);
 
   sherpa.OfflineTts? tts;
+  Pointer<Int64>? cancelBelow;
 
   cmd.listen((message) {
     if (message is! Map) return;
     switch (message['type']) {
       case 'init':
         try {
+          cancelBelow =
+              Pointer<Int64>.fromAddress(message['cancelBelow'] as int);
           sherpa.initBindings();
           final modelConfig = sherpa.OfflineTtsModelConfig(
             kokoro: sherpa.OfflineTtsKokoroModelConfig(
@@ -229,6 +254,9 @@ void _workerMain(SendPort toMain) {
 
       case 'gen':
         final id = message['id'] as int;
+        bool cancelled() => id < (cancelBelow?.value ?? 0);
+        // Nobody is waiting for this one any more (its future already failed).
+        if (cancelled()) return;
         final engine = tts;
         if (engine == null) {
           toMain.send(<String, dynamic>{
@@ -245,13 +273,16 @@ void _workerMain(SendPort toMain) {
           var sampleRate = 24000;
           for (final seg in segments) {
             final segText = _ensureTerminalPunctuation(seg.text);
-            final audio = engine.generate(
+            final audio = engine.generateWithCallback(
               text: segText,
               sid: seg.isDialogue
                   ? message['dialogueSid'] as int
                   : message['narratorSid'] as int,
               speed: message['speed'] as double,
+              // Called after each sentence; 0 stops the generation.
+              callback: (_) => cancelled() ? 0 : 1,
             );
+            if (cancelled()) return;
             sampleRate = audio.sampleRate;
             chunks.add(audio.samples);
           }
