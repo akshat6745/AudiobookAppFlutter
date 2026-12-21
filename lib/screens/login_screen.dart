@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/form_error.dart';
 import '../lumen/login_intro.dart';
 import '../lumen/lumen_settings.dart';
 import '../providers/auth_providers.dart';
@@ -110,7 +111,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
-                  Text(_error!, style: const TextStyle(color: AppColors.error)),
+                  FormError(_error!),
                 ],
                 const SizedBox(height: 24),
                 FilledButton(
