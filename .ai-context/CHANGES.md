@@ -4,6 +4,11 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-22 — Offline voice in parts, reader title bar
+- Offline paragraphs play piece by piece (`speech_pieces.dart`, `AudioPart`, `_queueParts`); first sound in about 6 s.
+- Reader: book and chapter in their own bar; follow icon back in Lumen.
+- Chat test results (not fixed): `docs/CHAT_TEST_2026-12-22.md`. Design proposal (not built): `docs/design/`.
+
 ## 2026-12-22 — Phone audit: battery, downloads, playback start (paused, continue)
 
 - Full findings, measurements, open items and next steps: `docs/APP_AUDIT_2026-12-22.md`.
