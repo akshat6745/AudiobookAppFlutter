@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:audiobook_app/providers/progress_providers.dart';
 import 'package:audiobook_app/services/user_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// In-memory stand-in for the backend's user_progress row per novel, with
 /// the same "omit paragraph keeps it for the same chapter" rule.
@@ -50,8 +51,11 @@ class FakeProgressApi extends UserApi {
     return _row(novelSlug);
   }
 
+  bool failReads = false;
+
   @override
   Future<List<UserProgress>> getUserProgress() async {
+    if (failReads) throw DioException(requestOptions: RequestOptions());
     final snapshot = {for (final k in rows.keys) k: _row(k)};
     await holdReads?.future;
     return snapshot.values.toList();
@@ -73,14 +77,16 @@ class FakeProgressApi extends UserApi {
 Future<void> pump() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late FakeProgressApi api;
   late ProgressNotifier notifier;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     api = FakeProgressApi();
     notifier = ProgressNotifier('reader', api: api,
         writeInterval: const Duration(milliseconds: 60));
-    await pump();
+    await notifier.ready;
   });
 
   tearDown(() => notifier.dispose());
@@ -247,5 +253,65 @@ void main() {
         DateTime.utc(2026, 11, 30, 7, 13, 59));
     expect(UserProgress.parseServerTime(''), isNull);
     expect(UserProgress.parseServerTime(null), isNull);
+  });
+
+  group('closed while offline', () {
+    /// The app is closed and opened again (as [user]).
+    Future<ProgressNotifier> reopen([String user = 'reader']) async {
+      final n = ProgressNotifier(user, api: api);
+      addTearDown(n.dispose);
+      await n.ready;
+      await pump();
+      return n;
+    }
+
+    Future<void> listenOffline() async {
+      api.failWrites = 1;
+      await notifier.recordPosition('wok', 12, 40);
+      await pump();
+    }
+
+    test('the place is back and reaches the server', () async {
+      await listenOffline();
+      final again = await reopen();
+      expect(again.state['wok']!.chapter, 12);
+      expect(again.state['wok']!.paragraph, 40);
+      expect(api.rows['wok'], (12, 39));
+      // Acknowledged: a third start restores nothing.
+      api.writeFromWebsite('wok', 2, 0);
+      expect((await reopen()).state['wok']!.chapter, 2);
+    });
+
+    test('still offline: the place shows but nothing is sent unchecked',
+        () async {
+      await listenOffline();
+      api.writes.clear();
+      api.failReads = true;
+      final again = await reopen();
+      expect(again.state['wok']!.paragraph, 40);
+      await again.flush();
+      expect(api.writes, isEmpty);
+      api.failReads = false;
+      await again.refresh(force: true);
+      await pump();
+      expect(api.rows['wok'], (12, 39));
+    });
+
+    test('a later place from another device wins', () async {
+      await listenOffline();
+      api.writeFromWebsite('wok', 20, 5,
+          at: DateTime.now().toUtc().add(const Duration(minutes: 1)));
+      final again = await reopen();
+      expect(again.state['wok']!.chapter, 20);
+      expect(api.rows['wok'], (20, 5));
+    });
+
+    test('another account gets nothing', () async {
+      await listenOffline();
+      api.writes.clear();
+      final other = await reopen('someone-else');
+      expect(other.state, isEmpty);
+      expect(api.writes, isEmpty);
+    });
   });
 }

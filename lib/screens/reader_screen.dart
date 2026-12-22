@@ -119,7 +119,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _initialized = true;
     // Load chapter list in the background so prev/next buttons activate even
     // when the reader is opened from the mini player or downloads screen.
-    if (_localChapters.isEmpty) unawaited(_loadChapterList());
+    // Also when the list stops at this chapter: the chapter screen passes only
+    // the pages it has loaded.
+    if (_localChapters.isEmpty ||
+        (_listIncomplete && _listedChapter(1) == null)) {
+      unawaited(_loadChapterList());
+    }
 
     await _loadDisplayContent();
 
@@ -160,13 +165,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           wordCount: _chapter.wordCount,
         );
       }
-      ref
-          .read(savedAudioTargetProvider.notifier)
-          .set(
-            slug: widget.novel.slug,
-            chapterNumber: _chapter.chapterNumber,
-            lines: raw,
-          );
+      // The target decides how the *playing* chapter gets its audio, so
+      // reading another chapter must not move it. Playing this one will.
+      final loadedNow = ref.read(audioStateProvider);
+      if (loadedNow.chapter == null ||
+          (loadedNow.novel?.slug == widget.novel.slug &&
+              loadedNow.chapter?.chapterNumber == _chapter.chapterNumber)) {
+        ref
+            .read(savedAudioTargetProvider.notifier)
+            .set(
+              slug: widget.novel.slug,
+              chapterNumber: _chapter.chapterNumber,
+              lines: raw,
+            );
+      }
       setState(() {
         _displayContent = [_titleLine, ...raw];
         _contentLoading = false;
@@ -880,8 +892,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     } catch (_) {}
   }
 
+  int get _chapterCount => widget.novel.chapterCount ?? 0;
+
+  bool get _listIncomplete => _localChapters.length < _chapterCount;
+
   Chapter? _adjacentChapter(int delta) {
     if (_localChapters.isEmpty) return null;
+    final listed = _listedChapter(delta);
+    if (listed != null || !_listIncomplete) return listed;
+    // Beyond the loaded pages: the book's chapter count says it exists, and
+    // its real title comes with its text.
+    final number = _chapter.chapterNumber + delta;
+    if (number < 1 || number > _chapterCount) return null;
+    return Chapter(chapterNumber: number, chapterTitle: 'Chapter $number');
+  }
+
+  Chapter? _listedChapter(int delta) {
     final idx = _localChapters.indexWhere(
       (c) => c.chapterNumber == _chapter.chapterNumber,
     );

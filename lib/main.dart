@@ -162,9 +162,7 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
     ref.listenManual(useSavedAudioProvider, (prev, next) async {
       await ref.read(audioCacheProvider).setUseSavedAudio(next);
       if (prev == null || prev == next) return;
-      final index = ref.read(audioStateProvider).currentIndex;
-      if (index == null) return;
-      await ref.read(playbackCoordinatorProvider).playParagraph(index);
+      await ref.read(playbackCoordinatorProvider).onAudioSourceChanged();
     }, fireImmediately: true);
     _restoreVoicePrefs();
   }

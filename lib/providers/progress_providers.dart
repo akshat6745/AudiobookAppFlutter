@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,9 +47,11 @@ class ReadingPosition {
 
 /// Map of novelSlug → [ReadingPosition].
 ///
-/// **The server is the only store.** Nothing is persisted on the device, so
-/// a position set on the website (or another phone) is what the app resumes
-/// from. The local map is a cache of the server plus not-yet-sent writes.
+/// **The server is the only store of record**, so a position set on the website
+/// (or another phone) is what the app resumes from. The local map is a cache
+/// of the server plus not-yet-sent writes. Only those unsent writes are kept
+/// on the device, so closing the app offline doesn't lose the place; after a
+/// restart they are sent once a refresh shows nothing newer on the server.
 ///
 /// Race rules:
 ///  * Writes are serialized per novel, so they reach the server in order.
@@ -71,9 +74,12 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     if (_username != null) {
       // Cold-start fetch — bypass throttle so the first paint after sign-in
       // shows authoritative progress without waiting for a screen event.
-      refresh(force: true);
+      ready = _start();
     }
   }
+
+  /// Resolves once unsent positions are restored and the first refresh ended.
+  Future<void> ready = Future.value();
 
   final String? _username;
   final UserApi _api;
@@ -128,6 +134,79 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     return Duration(seconds: secs.clamp(15, 300));
   }
 
+  /// Every position the server hasn't acknowledged, on the wire included.
+  /// Mirrored to storage.
+  final Map<String, _Unsent> _unsent = {};
+
+  /// Restored from the last run and not yet compared with the server.
+  final Set<String> _restored = {};
+  Timer? _restoredTimer;
+  int _restoredTries = 0;
+
+  Future<void> _start() async {
+    try {
+      await _restoreUnsent();
+    } catch (_) {
+      // Unreadable copy: the server's position still applies.
+    }
+    if (mounted) await refresh(force: true);
+  }
+
+  Future<void> _restoreUnsent() async {
+    final raw = await Storage.getString('${StorageKeys.unsentPositions}$_username');
+    if (raw == null || !mounted) return;
+    final restored = <String, ReadingPosition>{};
+    for (final e in (jsonDecode(raw) as Map<String, dynamic>).entries) {
+      if (_unsent.containsKey(e.key)) continue; // already moved on
+      final u = _Unsent.fromJson(e.value as Map<String, dynamic>);
+      _unsent[e.key] = u;
+      _pending[e.key] = u.position;
+      _pendingSendsParagraph[e.key] = u.sendParagraph;
+      _recordedAt[e.key] = u.recordedAt;
+      _restored.add(e.key);
+      restored[e.key] = u.position;
+    }
+    state = {...state, ...restored};
+  }
+
+  Future<void> _storeUnsent() async {
+    final key = '${StorageKeys.unsentPositions}$_username';
+    try {
+      if (_unsent.isEmpty) {
+        await Storage.remove(key);
+      } else {
+        await Storage.setString(key, jsonEncode(_unsent));
+      }
+    } catch (_) {
+      // Best effort: the position is still in memory and queued.
+    }
+  }
+
+  void _forgetUnsent(String slug, [DateTime? recordedAt]) {
+    final u = _unsent[slug];
+    if (u == null) return;
+    // A newer position took its place while this one was on the wire.
+    if (recordedAt != null && u.recordedAt != recordedAt) return;
+    _unsent.remove(slug);
+    unawaited(_storeUnsent());
+  }
+
+  /// The server has been read and the stale ones dropped: send the rest.
+  void _sendRestored(Iterable<String> slugs) {
+    for (final slug in slugs.toList()) {
+      if (_restored.remove(slug)) unawaited(_sendPending(slug));
+    }
+  }
+
+  void _retryRestoredLater() {
+    if (_restored.isEmpty || !mounted) return;
+    _restoredTimer?.cancel();
+    _restoredTimer = Timer(
+      retryDelay(++_restoredTries),
+      () => refresh(force: true),
+    );
+  }
+
   bool _protectedLocally(String slug, int refreshEpoch) =>
       _pending.containsKey(slug) ||
       _inFlight.contains(slug) ||
@@ -147,6 +226,8 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     _pendingSendsParagraph.remove(slug);
     _recordedAt.remove(slug);
     _failures.remove(slug);
+    _restored.remove(slug);
+    _forgetUnsent(slug);
     return true;
   }
 
@@ -183,8 +264,10 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
       }
       state = next;
       _lastFullRefreshAt = DateTime.now();
+      _sendRestored(_restored);
     } catch (_) {
       // Best-effort: keep showing what we have.
+      _retryRestoredLater();
     } finally {
       _inFlightFullRefresh = null;
       if (!completer.isCompleted) completer.complete();
@@ -210,6 +293,7 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     final server = ReadingPosition.fromServer(progress);
     if (!_supersededByServer(novelSlug, server) &&
         _protectedLocally(novelSlug, epoch)) {
+      _sendRestored([novelSlug]);
       return;
     }
     state = {...state, novelSlug: server};
@@ -269,7 +353,11 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
 
     _pending[slug] = pos;
     _pendingSendsParagraph[slug] = sendParagraph;
-    _recordedAt[slug] = DateTime.now().toUtc();
+    final now = DateTime.now().toUtc();
+    _recordedAt[slug] = now;
+    _restored.remove(slug);
+    _unsent[slug] = _Unsent(pos, sendParagraph, now);
+    unawaited(_storeUnsent());
 
     final chapterChanged = previous?.chapter != pos.chapter;
     final lastSent = _lastSentAt[slug];
@@ -287,6 +375,8 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
   }
 
   Future<void> _sendPending(String slug) {
+    // Not before a refresh: another device may be further along.
+    if (_restored.contains(slug)) return Future.value();
     _pendingTimers.remove(slug)?.cancel();
     final pos = _pending.remove(slug);
     final withParagraph = _pendingSendsParagraph.remove(slug) ?? true;
@@ -314,6 +404,7 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
                 paragraph: pos.paragraph,
               );
         _lastAcked[slug] = acked;
+        _forgetUnsent(slug, recordedAt);
         _failures.remove(slug);
         // Adopt the server's timestamp unless the user has moved on since.
         if (mounted && !_pending.containsKey(slug) && pos.samePlace(state[slug])) {
@@ -324,6 +415,7 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
         // backoff (and on the next flush). A newer local position replaces
         // it; a newer write from another device drops it (see refresh).
         // A 4xx (book removed, rejected payload) won't succeed on retry.
+        if (!isRetryable(e)) _forgetUnsent(slug, recordedAt);
         if (!mounted || _username == null || !isRetryable(e)) return;
         if (!_pending.containsKey(slug)) {
           _pending[slug] = pos;
@@ -344,6 +436,7 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
 
   @override
   void dispose() {
+    _restoredTimer?.cancel();
     for (final t in _pendingTimers.values) {
       t.cancel();
     }
@@ -351,6 +444,30 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     // flushes first (AuthNotifier.onSignOut).
     super.dispose();
   }
+}
+
+class _Unsent {
+  const _Unsent(this.position, this.sendParagraph, this.recordedAt);
+
+  final ReadingPosition position;
+  final bool sendParagraph;
+  final DateTime recordedAt;
+
+  Map<String, dynamic> toJson() => {
+        'chapter': position.chapter,
+        'paragraph': position.paragraph,
+        'sendParagraph': sendParagraph,
+        'recordedAt': recordedAt.toIso8601String(),
+      };
+
+  factory _Unsent.fromJson(Map<String, dynamic> j) => _Unsent(
+        ReadingPosition(
+          chapter: j['chapter'] as int,
+          paragraph: j['paragraph'] as int?,
+        ),
+        j['sendParagraph'] as bool,
+        DateTime.parse(j['recordedAt'] as String),
+      );
 }
 
 final progressProvider =

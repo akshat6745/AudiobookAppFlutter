@@ -361,6 +361,15 @@ class PlaybackCoordinator {
     _pushWidgetState();
   }
 
+  /// Playback switched between recorded and generated audio: start the current
+  /// paragraph again from the new source. Never starts a paused book.
+  Future<void> onAudioSourceChanged() async {
+    final index = _ref.read(audioStateProvider).currentIndex;
+    if (index == null) return;
+    if (!_handler.wantsPlayback && !_handler.lastLoadFailed) return;
+    await playParagraph(index);
+  }
+
   Future<void> toggle() async {
     await _handler.toggle();
     final playing =
