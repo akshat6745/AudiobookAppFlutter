@@ -52,10 +52,7 @@ class RecapChip extends ConsumerWidget {
     if (recap == null) return const SizedBox.shrink();
     final lines = recap.narrationLines(novel.title);
     const label = 'Previously…';
-    final tooltip = recap.chapters.length == 1
-        ? 'Recap of chapter ${recap.chapters.first.chapterNumber}'
-        : 'Recap of chapters ${recap.chapters.first.chapterNumber}'
-            '–${recap.chapters.last.chapterNumber}';
+    final tooltip = recap.description;
 
     final Widget chip;
     if (lumen) {

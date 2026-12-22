@@ -62,6 +62,12 @@ class UserApi {
     return null;
   }
 
+  /// Sends the owner a message. [kind] is `bug`, `idea` or `other`.
+  Future<void> sendFeedback(String kind, String message) => apiClient.post(
+    '/user/feedback',
+    data: {'kind': kind, 'message': message, 'page': 'app'},
+  );
+
   /// Permanently deletes the signed-in caller's account and reading progress.
   Future<bool> deleteAccount() async {
     final res = await apiClient.delete('/user/account');

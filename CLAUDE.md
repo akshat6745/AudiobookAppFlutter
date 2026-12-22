@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 2. `.ai-context/CONTEXT.md` — architecture, invariants, Hindi narration, build/signing.
 3. `.ai-context/CHANGES.md` — dated log of recent changes.
 4. `docs/PRODUCT_AUDIT.md` — product/design audit, design tokens ("Lamplight"), prioritised roadmap. Read before UI work.
-5. `docs/design/CALM_DIRECTION.md` — the "Lumen" look in `lib/lumen/`, behind a flag (off by default): flat, near-black, one accent from the cover. `docs/DESIGN_2100.md` is its superseded first version. `docs/AI_FEATURES_PLAN.md` — phase 4 build plan.
+5. `docs/design/CALM_DIRECTION.md` — the "Lumen" look in `lib/lumen/`, the default look (Lamplight is the other choice, in You > Appearance): flat, near-black, one accent from the cover. `docs/DESIGN_2100.md` is its superseded first version. `docs/AI_FEATURES_PLAN.md` — phase 4 build plan.
 Backend: `../AudioBookPython/CLAUDE.md` (the local backend checkout is **not** the deployed code).
 
 ## Project

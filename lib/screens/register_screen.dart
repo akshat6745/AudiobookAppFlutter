@@ -97,16 +97,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _submitting = true;
       _error = null;
     });
-    final ok = await ref.read(authProvider.notifier).register(
+    final error = await ref.read(authProvider.notifier).register(
           _username.text.trim(),
           _password.text,
         );
     if (!mounted) return;
     setState(() => _submitting = false);
-    if (ok) {
+    if (error == null) {
       context.go('/login');
     } else {
-      setState(() => _error = 'Registration failed');
+      setState(() => _error = error);
     }
   }
 }

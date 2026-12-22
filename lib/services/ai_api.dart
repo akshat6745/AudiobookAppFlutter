@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../lumen/chapter_names.dart';
 import 'api_client.dart';
 
 /// One chapter's stored summary from `GET /ai/recap`.
@@ -13,6 +14,9 @@ class RecapChapter {
     required this.summary,
     this.title,
   });
+
+  /// "Chapter 4": the book's own number, not the app's.
+  String get label => ChapterName.parse(title ?? '', chapterNumber).short;
 }
 
 /// Summaries of the chapters just before the listener's server position.
@@ -21,7 +25,14 @@ class Recap {
   final int currentChapter;
   final List<RecapChapter> chapters;
 
-  const Recap({required this.currentChapter, required this.chapters});
+  /// The current chapter's parts that end before the saved paragraph.
+  final List<String> soFar;
+
+  const Recap({
+    required this.currentChapter,
+    required this.chapters,
+    this.soFar = const [],
+  });
 
   static Recap? fromJson(Object? data) {
     if (data is! Map) return null;
@@ -39,19 +50,39 @@ class Recap {
             summary: (c['summary'] as String).trim(),
           ),
     ];
-    if (chapters.isEmpty) return null;
+    final current = data['soFar'];
+    final soFar = _strings(current is Map ? current['sections'] : null);
+    if (chapters.isEmpty && soFar.isEmpty) return null;
     return Recap(
       currentChapter: (data['currentChapter'] as int?) ?? 0,
       chapters: chapters,
+      soFar: soFar,
     );
   }
 
-  /// What the narrator reads: an opening line, then one summary per chapter.
+  /// What the narrator reads: an opening line, one summary per chapter, then
+  /// what has happened in the chapter they stopped in.
   List<String> narrationLines(String bookTitle) => [
     'Previously, in $bookTitle.',
     for (final c in chapters) c.summary,
+    if (soFar.isNotEmpty) 'So far in this chapter.',
+    ...soFar,
   ];
+
+  /// "Recap of Chapter 3 to Chapter 5", for the button's tooltip.
+  String get description => switch (chapters.length) {
+    0 => 'Recap of this chapter so far',
+    1 => 'Recap of ${chapters.first.label}',
+    _ => 'Recap of ${chapters.first.label} to ${chapters.last.label}',
+  };
 }
+
+List<String> _strings(Object? v) => v is List
+    ? [
+        for (final x in v)
+          if (x is String && x.trim().isNotEmpty) x.trim(),
+      ]
+    : const [];
 
 /// A character the listener has met before their current chapter
 /// (`GET /ai/cast`, limited by server progress, so spoiler-safe).
@@ -71,13 +102,6 @@ class CastMember {
     this.appearances = 0,
     this.firstChapterLabel,
   });
-
-  static List<String> _strings(Object? v) => v is List
-      ? [
-          for (final x in v)
-            if (x is String && x.trim().isNotEmpty) x.trim(),
-        ]
-      : const [];
 
   static List<CastMember>? listFromJson(Object? data) {
     if (data is! Map || data['characters'] is! List) return null;
@@ -151,6 +175,59 @@ class AskError implements Exception {
   String toString() => message;
 }
 
+/// What the server offers this account (`GET /ai/status`).
+class AiStatus {
+  /// Features switched on (`recap`, `ask`, ...).
+  final Set<String> features;
+
+  /// Free questions left today; null when there is no daily number to show.
+  final int? freeAsksLeft;
+
+  /// Questions a day on this plan; 0 = Ask is part of Pro only.
+  final int? askDailyLimit;
+
+  const AiStatus({
+    this.features = const {},
+    this.freeAsksLeft,
+    this.askDailyLimit,
+  });
+
+  /// No questions left on this plan.
+  bool get needsPro => askDailyLimit == 0 || freeAsksLeft == 0;
+
+  static AiStatus? fromJson(Object? data) {
+    if (data is! Map) return null;
+    final left = data['free_asks_left'];
+    final limit = data['ask_daily_limit'];
+    return AiStatus(
+      features: _strings(data['features']).toSet(),
+      freeAsksLeft: left is int ? left : null,
+      askDailyLimit: limit is int ? limit : null,
+    );
+  }
+}
+
+/// How much of one book has been analysed (recaps, characters).
+class BookAnalysis {
+  final int analysed;
+  final int active;
+  const BookAnalysis({required this.analysed, this.active = 0});
+
+  /// A few chapters (a blank title page) can be missing from a finished book.
+  static const _doneShare = 0.95;
+
+  /// One quiet line for the book page; null when there is nothing to say.
+  String? label(int? chapterCount) {
+    final of = chapterCount == null ? '' : ' of $chapterCount';
+    if (active > 0) return 'Preparing recaps · $analysed$of chapters';
+    if (analysed == 0) return null;
+    if (chapterCount == null || analysed >= chapterCount * _doneShare) {
+      return 'Recaps and characters ready';
+    }
+    return 'Recaps for $analysed$of chapters';
+  }
+}
+
 class AiApi {
   AiApi([Dio? client]) : _dio = client ?? apiClient;
   final Dio _dio;
@@ -170,18 +247,27 @@ class AiApi {
     }
   }
 
-  /// Features the server has switched on (`recap`, `ask`, ...). Empty when
-  /// offline or on an older backend, so AI UI stays hidden.
-  Future<Set<String>> getFeatures() async {
+  /// What the server offers this account. Throws when it can't be reached,
+  /// so the last known answer is kept.
+  Future<AiStatus> getStatus() async {
+    final res = await _dio.get('/ai/status');
+    return AiStatus.fromJson(res.data) ?? const AiStatus();
+  }
+
+  /// Analysis progress per book id; empty when AI is off or offline.
+  Future<Map<String, BookAnalysis>> getAnalysis() async {
     try {
-      final res = await _dio.get('/ai/status');
-      final f = res.data is Map ? (res.data as Map)['features'] : null;
-      return f is List
-          ? {
-              for (final x in f)
-                if (x is String) x,
-            }
-          : const {};
+      final res = await _dio.get('/ai/analysis');
+      final novels = res.data is Map ? (res.data as Map)['novels'] : null;
+      if (novels is! Map) return const {};
+      return {
+        for (final MapEntry(:key, :value) in novels.entries)
+          if (key is String && value is Map)
+            key: BookAnalysis(
+              analysed: (value['analysed'] as int?) ?? 0,
+              active: (value['active'] as int?) ?? 0,
+            ),
+      };
     } catch (_) {
       return const {};
     }
@@ -232,7 +318,7 @@ class AiApi {
         question,
         answer: (d['answer'] as String).trim(),
         source: d['source'] as String?,
-        chapterLabels: CastMember._strings(d['chapterLabels']),
+        chapterLabels: _strings(d['chapterLabels']),
         spoilers: spoilers,
       );
     } on DioException catch (e) {
@@ -240,7 +326,10 @@ class AiApi {
           ? (e.response!.data as Map)['detail']
           : null;
       throw AskError(
-        detail is String
+        // A 500 carries the exception's own text: not for readers.
+        e.response?.statusCode == 500
+            ? "Couldn't get an answer. Please try again."
+            : detail is String
             ? detail
             : "Couldn't reach the story. Check your connection.",
       );

@@ -131,13 +131,13 @@ void main() {
     });
   });
 
-  test('settings round-trip and default to off', () {
+  test('settings round-trip; Lumen is the default look', () {
     const d = LumenSettings();
-    expect(d.enabled, isFalse);
+    expect(d.enabled, isTrue);
     expect(d.sound, isFalse);
     final back = LumenSettings.fromJson(
-        d.copyWith(enabled: true, haptics: false).toJson());
-    expect(back.enabled, isTrue);
+        d.copyWith(enabled: false, haptics: false).toJson());
+    expect(back.enabled, isFalse); // a choice of Lamplight is kept
     expect(back.haptics, isFalse);
     // Saved by an older version, with settings that are gone.
     expect(

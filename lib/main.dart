@@ -269,6 +269,8 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
     if (state == AppLifecycleState.resumed) {
       // Measure the "Previously…" gap afresh for this foreground session.
       ref.read(recapSessionStampsProvider).clear();
+      // A new day brings new free questions; AI may have been unreachable.
+      ref.invalidate(aiStatusProvider);
       // Forced: the user may have just moved to this device from the
       // website, and the server's checkpoint must win over what we last
       // showed. Then drop a paused session the other device has overtaken.

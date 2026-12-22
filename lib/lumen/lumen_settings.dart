@@ -6,13 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/storage.dart';
 
 class LumenSettings {
-  /// Feature flag: Lamplight stays the default look.
+  /// The default look; off = Lamplight.
   final bool enabled;
   final bool haptics;
   final bool sound; // off by default
 
   const LumenSettings({
-    this.enabled = false,
+    this.enabled = true,
     this.haptics = true,
     this.sound = false,
   });
@@ -35,7 +35,7 @@ class LumenSettings {
       };
 
   factory LumenSettings.fromJson(Map<String, dynamic> j) => LumenSettings(
-        enabled: j['enabled'] as bool? ?? false,
+        enabled: j['enabled'] as bool? ?? true,
         haptics: j['haptics'] as bool? ?? true,
         sound: j['sound'] as bool? ?? false,
       );

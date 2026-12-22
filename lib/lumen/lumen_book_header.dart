@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/novel.dart';
+import '../providers/ai_providers.dart';
 import 'aura_palette.dart';
 import 'lumen_backdrop.dart';
 import 'lumen_tokens.dart';
@@ -40,6 +41,7 @@ class _LumenBookHeaderState extends ConsumerState<LumenBookHeader> {
   @override
   Widget build(BuildContext context) {
     final novel = widget.novel;
+    final ready = bookAnalysisLabel(ref, novel);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22),
       child: Column(
@@ -61,6 +63,10 @@ class _LumenBookHeaderState extends ConsumerState<LumenBookHeader> {
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15, color: LumenColors.text),
             ),
+          ],
+          if (ready != null) ...[
+            const SizedBox(height: 8),
+            Text(ready, textAlign: TextAlign.center, style: LumenText.small),
           ],
           const SizedBox(height: 20),
           FilledButton.icon(

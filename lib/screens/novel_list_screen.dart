@@ -11,10 +11,12 @@ import '../lumen/lumen_settings.dart';
 import '../lumen/lumen_tokens.dart';
 import '../models/chapter.dart';
 import '../models/novel.dart';
+import '../providers/ai_providers.dart';
 import '../providers/audio_providers.dart';
 import '../providers/library_provider.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
+import '../services/load_error.dart';
 import '../services/novel_api.dart';
 import '../router.dart';
 import '../theme/app_theme.dart';
@@ -179,6 +181,10 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
       _showMessage('Please select an EPUB (.epub) file.');
       return;
     }
+    if (picked.size > maxEpubBytes) {
+      _showMessage('This EPUB is too large. The limit is 60 MB.');
+      return;
+    }
 
     setState(() => _isUploading = true);
     try {
@@ -195,10 +201,9 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
       ref.invalidate(libraryNovelsProvider);
     } on DioException catch (e) {
       if (!mounted) return;
-      final detail = e.response?.data is Map
-          ? (e.response?.data as Map)['detail'] as String?
-          : null;
-      _showMessage(detail ?? 'Could not upload the ebook. Please try again.');
+      _showMessage(
+        serverReason(e) ?? 'Could not upload the ebook. Please try again.',
+      );
     } catch (e) {
       if (!mounted) return;
       _showMessage('Could not upload the ebook. Please try again.');
@@ -426,7 +431,10 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                       ? _mostRecent(novels, progress)
                       : null;
 
+                  // Progress too, so badges update immediately.
                   Future<void> refresh() async {
+                    ref.invalidate(aiStatusProvider);
+                    ref.invalidate(aiAnalysisProvider);
                     await Future.wait([
                       ref.refresh(libraryNovelsProvider.future),
                       ref.read(progressProvider.notifier).refresh(force: true),
@@ -448,16 +456,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                   }
 
                   return RefreshIndicator(
-                    onRefresh: () async {
-                      // Pull-to-refresh on the novel list also forces a
-                      // progress refresh so badges update immediately.
-                      await Future.wait([
-                        ref.refresh(libraryNovelsProvider.future),
-                        ref
-                            .read(progressProvider.notifier)
-                            .refresh(force: true),
-                      ]);
-                    },
+                    onRefresh: refresh,
                     child: ListView.builder(
                       padding: const EdgeInsets.only(bottom: 100),
                       itemCount: filtered.length + (resume != null ? 1 : 0),

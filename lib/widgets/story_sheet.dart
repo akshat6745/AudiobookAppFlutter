@@ -195,6 +195,9 @@ class _AskTabState extends ConsumerState<_AskTab>
     final busy = turns.isNotEmpty && turns.last.pending;
     final spoilers = ref.watch(askSpoilersProvider(widget.slug));
     final accent = _accent(ref);
+    final status = ref.watch(aiStatusProvider).valueOrNull;
+    final left = status?.freeAsksLeft;
+    final needsPro = status?.needsPro ?? false;
 
     return Column(
       children: [
@@ -228,6 +231,15 @@ class _AskTabState extends ConsumerState<_AskTab>
                             height: 1.4,
                           ),
                         ),
+                        const SizedBox(height: AppSpace.md),
+                        const Text(
+                          'Answers are written by AI and can be wrong.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -249,10 +261,27 @@ class _AskTabState extends ConsumerState<_AskTab>
                     itemBuilder: (_, i) => _TurnView(
                       turn: turns[turns.length - 1 - i],
                       accent: accent,
+                      onRetry: i == 0 && !needsPro
+                          ? ref.read(askProvider(widget.slug).notifier).retry
+                          : null,
                     ),
                   ),
                 ),
         ),
+        if (needsPro)
+          _ProCard(accent: accent, usedToday: left != null)
+        else ...[
+        // Always before the first question, then only when running low.
+        if (left != null && (turns.isEmpty || left <= 2))
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpace.sm),
+            child: Text(
+              left == 1
+                  ? '1 free question left today'
+                  : '$left free questions left today',
+              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+            ),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
@@ -326,9 +355,55 @@ class _AskTabState extends ConsumerState<_AskTab>
             ),
           ),
         ),
+        ],
       ],
     );
   }
+}
+
+/// Takes the question box's place when this plan has no questions left.
+class _ProCard extends StatelessWidget {
+  const _ProCard({required this.accent, required this.usedToday});
+  final Color accent;
+
+  /// Today's free questions are used up (else Ask is Pro only).
+  final bool usedToday;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Container(
+      width: double.infinity,
+      margin: const EdgeInsets.all(AppSpace.lg),
+      padding: const EdgeInsets.all(AppSpace.xl),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.sheet),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            usedToday
+                ? "That's today's free questions"
+                : 'Ask is part of Pro',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            usedToday
+                ? 'You get more tomorrow. Higher limits are coming with Pro.'
+                : 'Pro is coming soon.',
+            style: const TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Off: answers use only what has been heard. On: the whole book.
@@ -394,9 +469,12 @@ class _SpoilerSwitch extends StatelessWidget {
 }
 
 class _TurnView extends StatelessWidget {
-  const _TurnView({required this.turn, required this.accent});
+  const _TurnView({required this.turn, required this.accent, this.onRetry});
   final AskTurn turn;
   final Color accent;
+
+  /// Set for the latest question, which can be asked again if it failed.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -425,8 +503,22 @@ class _TurnView extends StatelessWidget {
               'Thinking…',
               style: TextStyle(color: AppColors.textMuted),
             ),
-          if (turn.error != null)
+          if (turn.error != null) ...[
             Text(turn.error!, style: const TextStyle(color: AppColors.error)),
+            if (onRetry != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: accent,
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Try again'),
+                ),
+              ),
+          ],
           if (turn.answer != null) ...[
             SelectableText(
               turn.answer!,

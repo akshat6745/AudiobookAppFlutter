@@ -6,6 +6,7 @@ import 'lumen/lumen_dock.dart';
 import 'models/chapter.dart';
 import 'models/novel.dart';
 import 'providers/auth_providers.dart';
+import 'screens/about_screen.dart';
 import 'screens/chapter_list_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/login_screen.dart';
@@ -53,6 +54,7 @@ GoRouter appRouter(WidgetRef ref) {
           ),
         ],
       ),
+      GoRoute(path: '/about', builder: (_, __) => const AboutScreen()),
       GoRoute(
         path: '/chapters',
         builder: (context, state) {

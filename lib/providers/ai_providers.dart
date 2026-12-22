@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/novel.dart';
 import '../services/ai_api.dart';
+import 'auth_providers.dart';
 import 'progress_providers.dart';
 
 /// How long since the last listen before "Previously…" is offered.
@@ -43,10 +45,38 @@ final recapProvider = FutureProvider.autoDispose.family<Recap?, String>((
   return ref.read(aiApiProvider).getRecap(slug);
 });
 
-/// AI features the server offers; empty while unknown or offline.
-final aiFeaturesProvider = FutureProvider<Set<String>>(
-  (ref) => ref.read(aiApiProvider).getFeatures(),
-);
+/// What the server offers the signed-in account, with today's free questions.
+/// Asked again when the app returns to the foreground, on pull-to-refresh and
+/// after each question; a failed refresh keeps the last answer.
+final aiStatusProvider = FutureProvider<AiStatus>((ref) {
+  ref.watch(authProvider.select((s) => s.user));
+  return ref.read(aiApiProvider).getStatus();
+});
+
+/// AI features the server offers; nothing while unknown or offline.
+final aiFeaturesProvider = FutureProvider<Set<String>>((ref) async {
+  // As text, so a new question count alone doesn't refetch the characters.
+  final names = await ref.watch(
+    aiStatusProvider.selectAsync((s) => (s.features.toList()..sort()).join(',')),
+  );
+  return names.isEmpty ? const {} : names.split(',').toSet();
+});
+
+/// Analysis progress per book id.
+final aiAnalysisProvider = FutureProvider<Map<String, BookAnalysis>>((
+  ref,
+) async {
+  final features = await ref.watch(aiFeaturesProvider.future);
+  return features.contains('recap')
+      ? ref.read(aiApiProvider).getAnalysis()
+      : const {};
+});
+
+/// "Recaps and characters ready" for a book, or null.
+String? bookAnalysisLabel(WidgetRef ref, Novel novel) {
+  final all = ref.watch(aiAnalysisProvider).valueOrNull;
+  return (all?[novel.id] ?? all?[novel.slug])?.label(novel.chapterCount);
+}
 
 /// Characters met before the listener's chapter. Refetched when the saved
 /// chapter changes (the server limits it by that chapter).
@@ -88,6 +118,15 @@ class AskNotifier extends StateNotifier<List<AskTurn>> {
     }
     if (!mounted) return;
     state = [...state.sublist(0, state.length - 1), done];
+    _ref.invalidate(aiStatusProvider); // the server counts the questions
+  }
+
+  /// Asks the last question again after it failed.
+  Future<void> retry() async {
+    if (state.isEmpty || state.last.error == null) return;
+    final q = state.last.question;
+    state = state.sublist(0, state.length - 1);
+    await send(q);
   }
 }
 

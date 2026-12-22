@@ -3,6 +3,9 @@ import 'package:dio/dio.dart';
 import '../models/novel.dart';
 import 'api_client.dart';
 
+/// The server's limit (`MAX_EPUB_MB`), checked before sending the file.
+const maxEpubBytes = 60 * 1024 * 1024;
+
 /// Builds the multipart body for `POST /upload-epub`. Pure (no I/O beyond
 /// reading the file into the multipart part) so the request shape can be
 /// unit-tested without a network call.

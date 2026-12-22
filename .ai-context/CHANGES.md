@@ -4,6 +4,16 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-22 — 1.2.0: caught up with the deployed server
+- `aiStatusProvider` (`/ai/status`: features, free questions left); `aiFeaturesProvider` derives from it. Refetched on app resume, pull-to-refresh and after each question.
+- Ask: free questions left, Pro card at 0 left, "Try again" after a failure, AI notice; a 500's text is never shown.
+- Recap: "So far in this chapter" (`soFar`), the book's own chapter numbers in the tooltip.
+- Book page: "Recaps and characters ready" (`/ai/analysis`, `bookAnalysisLabel`).
+- You > Help: `feedback_sheet.dart` (`/user/feedback`), `about_screen.dart` (AI notices, privacy, voice credits the licence requires). New dep: `url_launcher`.
+- Sign-up and upload show the server's reason (`serverReason`); 60 MB EPUB limit checked first.
+- Lumen is the default look; a saved choice of Lamplight is kept.
+- Sheets opened from a tab need `useRootNavigator: true`, or the Lumen tabs cover them.
+
 ## 2026-12-22 — Lumen, more modern; reader finds the spoken paragraph
 - `lumen_backdrop.dart` (page tint, `LumenCover`, `LumenBar`), `lumenTint`, `spoken_text.dart` in the player, icon tabs, spoiler switch. `currentAccentProvider` falls back to the book read last.
 - `widgets/scroll_to_list_item.dart`: follow used to overshoot the end of a chapter and never reach the last paragraphs (`test/reader_follow_test.dart`).

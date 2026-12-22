@@ -7,6 +7,7 @@ import '../lumen/lumen_tokens.dart';
 import '../providers/auth_providers.dart';
 import '../services/user_api.dart';
 import '../theme/app_theme.dart';
+import '../widgets/feedback_sheet.dart';
 import '../widgets/tts_mode_selector.dart';
 import '../widgets/tts_model_download_tile.dart';
 
@@ -70,6 +71,20 @@ class ProfileScreen extends ConsumerWidget {
           const SizedBox(height: AppSpace.xxl),
           const _SectionHeader('Appearance'),
           const _AppearanceSection(),
+          const SizedBox(height: AppSpace.xxl),
+          const _SectionHeader('Help'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.chat_bubble_outline_rounded),
+            title: const Text('Send feedback'),
+            onTap: () => showFeedbackSheet(context),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.info_outline_rounded),
+            title: const Text('About, privacy and credits'),
+            onTap: () => context.push('/about'),
+          ),
           const SizedBox(height: AppSpace.xxl),
           const _SectionHeader('Account'),
           const _LinkGoogleButton(),
@@ -240,8 +255,7 @@ class _LinkGoogleButtonState extends ConsumerState<_LinkGoogleButton> {
   }
 }
 
-/// Lumen (beta) switch and quality tier. The Lab is a dev tool, so it only
-/// shows in debug builds.
+/// The look, and the touches that come with Lumen.
 class _AppearanceSection extends ConsumerWidget {
   const _AppearanceSection();
 
@@ -254,7 +268,7 @@ class _AppearanceSection extends ConsumerWidget {
       children: [
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Lumen look (beta)'),
+          title: const Text('Lumen look'),
           subtitle: const Text(
             'Near-black and quiet, with one colour from the '
             'cover of your book',

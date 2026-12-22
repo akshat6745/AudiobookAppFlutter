@@ -74,16 +74,29 @@ class _Progress extends ProgressNotifier {
 }
 
 class _FakeAi extends AiApi {
-  _FakeAi({this.features = const {'recap', 'ask'}, this.cast});
+  _FakeAi({
+    this.features = const {'recap', 'ask'},
+    this.cast,
+    this.freeLeft,
+  });
+  int? freeLeft;
+  int casts = 0;
   final Set<String> features;
   final List<CastMember>? cast;
   final asked = <(String, int)>[];
   final spoilerFlags = <bool>[];
 
   @override
-  Future<Set<String>> getFeatures() async => features;
+  Future<AiStatus> getStatus() async => AiStatus(
+    features: features,
+    freeAsksLeft: freeLeft,
+    askDailyLimit: freeLeft == null ? null : 5,
+  );
   @override
-  Future<List<CastMember>?> getCast(String novelSlug) async => cast;
+  Future<List<CastMember>?> getCast(String novelSlug) async {
+    casts++;
+    return cast;
+  }
   @override
   Future<AskTurn> ask(
     String novelSlug,
@@ -94,6 +107,7 @@ class _FakeAi extends AiApi {
     asked.add((question, history.length));
     spoilerFlags.add(spoilers);
     if (question == 'fail') throw AskError('Back tomorrow!');
+    if (freeLeft != null) freeLeft = freeLeft! - 1;
     return AskTurn(
       question,
       answer: 'Answer to $question',
@@ -135,19 +149,70 @@ void main() {
     });
 
     test(
-      'features are empty when the server has none or is unreachable',
+      'status reads features and the free questions left',
       () async {
-        expect(
-          await _api(
-            _Canned(200, {
-              'features': ['ask', 'recap'],
-            }),
-          ).getFeatures(),
-          {'ask', 'recap'},
-        );
-        expect(await _api(_Canned(500)).getFeatures(), isEmpty);
+        final free = await _api(
+          _Canned(200, {
+            'features': ['ask', 'recap'],
+            'plan': 'free',
+            'ask_daily_limit': 5,
+            'free_asks_left': 0,
+          }),
+        ).getStatus();
+        expect(free.features, {'ask', 'recap'});
+        expect(free.needsPro, isTrue);
+        final pro = await _api(
+          _Canned(200, {
+            'features': ['ask'],
+            'plan': 'pro',
+            'ask_daily_limit': null,
+            'free_asks_left': null,
+          }),
+        ).getStatus();
+        expect(pro.freeAsksLeft, isNull);
+        expect(pro.needsPro, isFalse);
+        // An older backend sends only the features.
+        final old = await _api(
+          _Canned(200, {
+            'features': ['ask'],
+          }),
+        ).getStatus();
+        expect(old.needsPro, isFalse);
+        expect(_api(_Canned(500)).getStatus(), throwsA(isA<DioException>()));
       },
     );
+
+    test('analysis progress reads as one line, or nothing', () async {
+      final all = await _api(
+        _Canned(200, {
+          'novels': {
+            'done': {'analysed': 96, 'active': 0},
+            'part': {'analysed': 12, 'active': 0},
+            'busy': {'analysed': 12, 'active': 3},
+          },
+        }),
+      ).getAnalysis();
+      expect(all['done']!.label(100), 'Recaps and characters ready');
+      expect(all['part']!.label(100), 'Recaps for 12 of 100 chapters');
+      expect(all['busy']!.label(100), 'Preparing recaps · 12 of 100 chapters');
+      expect(const BookAnalysis(analysed: 0).label(100), isNull);
+      expect(await _api(_Canned(500)).getAnalysis(), isEmpty);
+    });
+
+    test("a server crash never shows the exception's text", () async {
+      expect(
+        () => _api(
+          _Canned(500, {'detail': 'UNIQUE constraint failed'}),
+        ).ask('book', 'Q', const []),
+        throwsA(
+          isA<AskError>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('UNIQUE')),
+          ),
+        ),
+      );
+    });
 
     test(
       'ask sends answered history and shows the server reason on errors',
@@ -319,6 +384,38 @@ void main() {
       await tester.pumpAndSettle();
       expect(ai.spoilerFlags, [true]);
       expect(find.text('Spoilers · Based on Chapter 2'), findsOneWidget);
+    });
+
+    testWidgets('counts free questions down, then shows the Pro card', (
+      tester,
+    ) async {
+      final ai = _FakeAi(
+        freeLeft: 2,
+        cast: CastMember.listFromJson(_castJson),
+      );
+      await pump(tester, ai);
+      expect(find.text('2 free questions left today'), findsOneWidget);
+      await tester.tap(find.text('What just happened?'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 free question left today'), findsOneWidget);
+      await tester.tap(find.text("Remind me who's who so far"));
+      await tester.pumpAndSettle();
+      expect(find.text("That's today's free questions"), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text("Answer to Remind me who's who so far"), findsOneWidget);
+      expect(ai.casts, 1); // a new count doesn't refetch the characters
+    });
+
+    testWidgets('a failed question can be asked again', (tester) async {
+      final ai = _FakeAi();
+      await pump(tester, ai);
+      await tester.enterText(find.byType(TextField), 'fail');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(ai.asked.map((a) => a.$1), ['fail', 'fail']);
+      expect(find.text('fail'), findsOneWidget);
     });
 
     testWidgets('cast only: no tabs', (tester) async {

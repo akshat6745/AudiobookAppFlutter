@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/ai_providers.dart';
 import '../../lumen/lumen_book_header.dart';
 import '../../lumen/lumen_settings.dart';
 
@@ -113,6 +114,13 @@ class _BookHeaderState extends ConsumerState<BookHeader> {
                       style: const TextStyle(
                           fontSize: 12, color: AppColors.textMuted),
                     ),
+                    if (bookAnalysisLabel(ref, novel)
+                        case final ready?) ...[
+                      const SizedBox(height: AppSpace.xs),
+                      Text(ready,
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textMuted)),
+                    ],
                     if (fraction != null) ...[
                       const SizedBox(height: 6),
                       ClipRRect(

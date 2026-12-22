@@ -73,6 +73,34 @@ void main() {
       ]);
     });
 
+    test('adds what happened so far in this chapter', () {
+      final r = Recap.fromJson({
+        'currentChapter': 6,
+        'chapters': [],
+        'soFar': {
+          'sections': ['She found the door.', ' '],
+        },
+      })!;
+      expect(r.narrationLines('Book'), [
+        'Previously, in Book.',
+        'So far in this chapter.',
+        'She found the door.',
+      ]);
+      expect(r.description, 'Recap of this chapter so far');
+    });
+
+    test("is described with the book's own chapter numbers", () {
+      final r = Recap.fromJson({
+        'currentChapter': 9,
+        'chapters': [
+          {'chapterNumber': 7, 'title': 'III', 'summary': 'a'},
+          {'chapterNumber': 8, 'title': 'CHAPTER IV.', 'summary': 'b'},
+        ],
+        'soFar': null,
+      })!;
+      expect(r.description, 'Recap of Chapter 3 to Chapter 4');
+    });
+
     test('is null for empty or malformed bodies', () {
       expect(Recap.fromJson(null), isNull);
       expect(Recap.fromJson('nope'), isNull);

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/load_error.dart';
 import '../services/google_auth_service.dart';
 import '../services/session_store.dart';
 import '../services/user_api.dart';
@@ -149,15 +150,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// our token (expired, or the secret was rotated).
   Future<void> onUnauthorized() => logout();
 
-  Future<bool> register(String username, String password) async {
+  /// Returns null on success, or a message safe to show.
+  Future<String?> register(String username, String password) async {
     state = state.copyWith(isLoading: true);
     try {
       final ok = await _api.register(username, password);
       state = state.copyWith(isLoading: false);
-      return ok;
+      return ok ? null : "Couldn't create the account";
+    } on DioException catch (e) {
+      state = state.copyWith(isLoading: false);
+      return serverReason(e) ?? loadErrorText(e);
     } catch (_) {
       state = state.copyWith(isLoading: false);
-      return false;
+      return "Couldn't create the account";
     }
   }
 
