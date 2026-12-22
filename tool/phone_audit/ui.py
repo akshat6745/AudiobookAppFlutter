@@ -14,7 +14,14 @@ def nodes():
         b=list(map(int,re.findall(r'-?\d+',n.get('bounds'))))
         if t and n.get('package')==P: o.append((t,b,n.get('clickable')))
     return o
-def tap(x,y): sh('input','tap',str(x),str(y))
+def guard():
+    # Never send input to another app: a call or popup may have taken over.
+    # Heads-up banners don't take focus, so a ringing call is checked too.
+    f=sh('dumpsys window | grep mCurrentFocus')
+    if P+'/' not in f: sys.exit('STOPPED: another app is in front: '+f.strip()[-90:])
+    if re.search(r'mCallState=[12]',sh('dumpsys telephony.registry')): sys.exit('STOPPED: phone call')
+def tap(x,y): guard(); sh('input','tap',str(x),str(y))
+def swipe(*a): guard(); sh('input','swipe',*map(str,a))
 def find(t,ns=None):
     ns=ns or nodes()
     for n in ns:
@@ -34,4 +41,5 @@ if __name__=='__main__':
     if c=='ls':
         for t,b,k in nodes(): print(b,k[0],t[:110])
     elif c=='tap': print(taptext(sys.argv[2]))
+    elif c=='swipe': swipe(*sys.argv[2:])
     elif c=='cpu': print(cpu(float(sys.argv[2])),'% of one core')
