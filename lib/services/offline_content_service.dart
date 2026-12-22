@@ -68,6 +68,7 @@ class OfflineContentService {
         content: paragraphs,
         chapterNumber: chapterNumber,
         chapterTitle: title,
+        speakers: ChapterContent.speakersFromJson(data['speakers']),
       );
     } catch (_) {
       return null;

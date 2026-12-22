@@ -84,6 +84,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   /// highlight bug: when the user navigates between chapters while a
   /// different chapter is still playing, this screen always shows the
   /// chapter it was opened with, never the playing chapter's text.
+  /// Who speaks in each paragraph, by index into the chapter's text.
+  Map<int, String> _speakers = const {};
   List<String> _displayContent = const [];
   bool _contentLoading = true;
   Object? _contentError;
@@ -181,6 +183,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       }
       setState(() {
         _displayContent = [_titleLine, ...raw];
+        _speakers = loaded.speakers;
         _contentLoading = false;
         _contentError = null;
       });
@@ -317,8 +320,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final lumen = ref.watch(lumenEnabledProvider);
     return Scaffold(
-      // The text runs under Lumen's bar, so it fills the screen when the bar
-      // fades.
+      // The text runs under Lumen's bar, so it fills the space the buttons
+      // leave.
       extendBodyBehindAppBar: lumen,
       appBar: lumen
           ? _lumenBar(hasPlaying ? currentIndex : null,
@@ -448,8 +451,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
-  /// Lumen's bar: follow, ask, text settings, and a menu for the rest. It
-  /// fades with the mini player while you just listen.
+  /// Lumen's bar: follow, ask, text settings, and a menu for the rest. While
+  /// you just listen the buttons slide away; the book and chapter stay.
   PreferredSizeWidget _lumenBar(
     int? playing, {
     required bool downloaded,
@@ -457,13 +460,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }) {
     final prev = _adjacentChapter(-1);
     final next = _adjacentChapter(1);
-    final bar = AppBar(
+    final title = _ReaderTitleBar(
+      title: widget.novel.title,
+      chapter: ChapterName.of(_chapter).short,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    final buttons = AppBar(
+      primary: false, // the status bar's space is added below
       titleSpacing: 0,
-      bottom: _ReaderTitleBar(
-        title: widget.novel.title,
-        chapter: ChapterName.of(_chapter).short,
-        textScaler: MediaQuery.textScalerOf(context),
-      ),
       actions: [
         if (playing != null)
           IconButton(
@@ -512,19 +516,46 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ),
       ],
     );
+    final height = kToolbarHeight + title.preferredSize.height;
+    final inset = MediaQuery.viewPaddingOf(context).top;
     return PreferredSize(
-      preferredSize: bar.preferredSize,
-      child: ValueListenableBuilder<bool>(
-        valueListenable: lumenReaderQuiet,
-        // Inside the IgnorePointer: while faded, the text below gets the
-        // touch and wakes the controls itself.
-        child: Listener(onPointerDown: (_) => _wake(), child: bar),
-        builder: (_, quiet, child) => IgnorePointer(
-          ignoring: quiet,
-          child: AnimatedOpacity(
-            opacity: quiet ? 0 : 1,
-            duration: const Duration(milliseconds: 260),
-            child: child,
+      preferredSize: Size.fromHeight(height),
+      // Always the full height, so the text below doesn't shift when the
+      // buttons go. The freed part is empty and lets touches through.
+      child: SizedBox(
+        height: inset + height,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Listener(
+            onPointerDown: (_) => _wake(),
+            child: Material(
+              color: Theme.of(context).appBarTheme.backgroundColor ??
+                  LumenColors.base,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(height: inset),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: lumenReaderQuiet,
+                    child: buttons,
+                    builder: (_, quiet, child) => TweenAnimationBuilder<double>(
+                      tween: Tween(end: quiet ? 0 : 1),
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      child: IgnorePointer(ignoring: quiet, child: child),
+                      builder: (_, shown, child) => ClipRect(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          heightFactor: shown,
+                          child: Opacity(opacity: shown, child: child),
+                        ),
+                      ),
+                    ),
+                  ),
+                  title,
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -537,7 +568,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             novel: widget.novel, chapter: c, chapters: _localChapters),
       );
 
-  // ---- Lumen: controls step aside while you listen ----
+  // ---- Lumen: the top buttons step aside while you listen ----
 
   static const _quietAfter = Duration(seconds: 5);
   Timer? _quietTimer;
@@ -690,6 +721,26 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       style: textStyle,
                     )
                   : Text(line, style: textStyle);
+              final speaker = isTitle ? null : _speakers[index - 1];
+              if (speaker != null) {
+                text = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    text,
+                    const SizedBox(height: 2),
+                    Text(
+                      speaker,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.3,
+                        color: lumen ? LumenColors.dim : AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                );
+              }
               return Semantics(
                 key: key,
                 button: true,

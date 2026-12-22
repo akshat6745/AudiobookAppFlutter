@@ -45,11 +45,24 @@ class ChapterContent {
   final int? chapterNumber;
   final String? chapterTitle;
 
+  /// Who speaks in a paragraph, by index into [content]. AI analysis; plain
+  /// narration and books not analysed have none.
+  final Map<int, String> speakers;
+
   const ChapterContent({
     required this.content,
     this.chapterNumber,
     this.chapterTitle,
+    this.speakers = const {},
   });
+
+  static Map<int, String> speakersFromJson(Object? json) => {
+        if (json is Map)
+          for (final e in json.entries)
+            if (int.tryParse('${e.key}') case final int index)
+              if (e.value case final String name when name.isNotEmpty)
+                index: name,
+      };
 
   factory ChapterContent.fromJson(Map<String, dynamic> json) => ChapterContent(
         content: (json['content'] as List<dynamic>? ?? const [])
@@ -57,5 +70,6 @@ class ChapterContent {
             .toList(growable: false),
         chapterNumber: (json['chapterNumber'] as num?)?.toInt(),
         chapterTitle: json['chapterTitle'] as String?,
+        speakers: speakersFromJson(json['speakers']),
       );
 }

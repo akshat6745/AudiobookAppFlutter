@@ -145,6 +145,9 @@ class DownloadService {
       jsonEncode({
         'chapter_title': content.chapterTitle ?? '',
         'paragraphs': content.content,
+        'speakers': {
+          for (final e in content.speakers.entries) '${e.key}': e.value,
+        },
       }),
     );
 

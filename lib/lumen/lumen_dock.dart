@@ -38,8 +38,8 @@ class LumenNav {
 /// True while the full player covers the whole screen.
 final lumenPlayerCovering = ValueNotifier(false);
 
-/// The reader sets this while someone just listens: the controls step aside
-/// and come back on touch.
+/// The reader sets this while someone just listens: its top buttons step aside
+/// and come back on touch. The player and the book's name stay.
 final lumenReaderQuiet = ValueNotifier(false);
 
 /// Counts sheets, dialogs and menus on the app navigator: the dock steps
@@ -384,18 +384,8 @@ class _LumenDockState extends ConsumerState<LumenDock>
       ),
       // Publishes its height so bottom controls stay above it.
       child: ReportBottomPlayerHeight(
-        child: ValueListenableBuilder<bool>(
-          valueListenable: lumenReaderQuiet,
-          builder: (_, quiet, child) => IgnorePointer(
-            ignoring: quiet,
-            child: AnimatedOpacity(
-              opacity: quiet ? 0 : 1,
-              duration: const Duration(milliseconds: 260),
-              child: child,
-            ),
-          ),
-          // Solid behind the controls; the page fades out just above them.
-          child: Column(
+        // Solid behind the controls; the page fades out just above them.
+        child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               IgnorePointer(
@@ -451,7 +441,6 @@ class _LumenDockState extends ConsumerState<LumenDock>
               ),
             ],
           ),
-        ),
       ),
     );
   }
