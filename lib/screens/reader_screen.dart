@@ -28,8 +28,10 @@ import '../services/chapter_api.dart';
 import '../services/offline_content_service.dart';
 import '../services/tts/hindi_voices.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bottom_player_height.dart';
 import '../widgets/global_mini_player.dart';
 import '../widgets/passages.dart';
+import '../services/load_error.dart';
 
 class ReaderScreen extends ConsumerStatefulWidget {
   const ReaderScreen({
@@ -355,9 +357,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
-            Text(
-              'Chapter ${_chapter.chapterNumber}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            // Shrinks rather than losing the number ("Chapter ...").
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Chapter ${_chapter.chapterNumber}',
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),
@@ -379,7 +387,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             allChapters: _localChapters,
             context: context,
           ),
-          if (hasPlaying)
+          // Lumen has the "Back to voice" pill for this.
+          if (hasPlaying && !lumen)
             IconButton(
               tooltip: _followMode
                   ? 'Following playback (tap to stop)'
@@ -425,14 +434,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         children: [
           _buildBody(currentIndex, isThisChapter),
           if (lumen && hasPlaying && !_followMode)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 96 + MediaQuery.paddingOf(context).bottom,
+            ValueListenableBuilder<double>(
+              // Just above the dock, whatever its height.
+              valueListenable: bottomPlayerHeight,
+              builder: (_, player, child) => Positioned(
+                left: 0,
+                right: 0,
+                bottom: player + AppSpace.sm,
+                child: child!,
+              ),
               child: Center(
                 child: ActionChip(
                   avatar: const Icon(Icons.graphic_eq_rounded, size: 18),
                   label: const Text('Back to voice ↓'),
+                  // Opaque: it floats over the book's text.
+                  color: WidgetStatePropertyAll(
+                      Theme.of(context).colorScheme.surface),
                   onPressed: () {
                     setState(() {
                       _followMode = true;
@@ -470,7 +487,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Could not load chapter:\n$_contentError',
+                "Couldn't load this chapter.\n${loadErrorText(_contentError)}",
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),

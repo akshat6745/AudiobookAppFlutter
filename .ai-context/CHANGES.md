@@ -10,6 +10,7 @@ Append dated entries when making significant changes. Keep entries terse.
 - On-device voice: one preload at a time (2500 chars), `TtsEngine.cancelPending()` on chapter switch, stop and 5 s after pause; failure backoff 2-60 s in `AudioCacheManager`.
 - Downloads: queue owned by `downloadsProvider` (`downloadAll`), interrupted ones resume on start.
 - `ChapterTile`/`LumenChapterTile`: row = `onOpen` (text), play button = `onPlay` (starts the voice).
+- `widgets/app_messenger.dart` replaces the default ScaffoldMessenger (snackbars above the player); `services/load_error.dart` for user-facing load errors.
 - Profile builds use the `.dev` app id. New dep: `ffi`.
 
 ## 2026-12-13 — "Ask & characters" sheet

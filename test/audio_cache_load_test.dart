@@ -102,6 +102,24 @@ void main() {
       await cache.clearCache();
     });
 
+    test('pausing while waiting for a paragraph being preloaded stops it',
+        () async {
+      final e = _SlowDeviceEngine();
+      final cache = make(e, grace: const Duration(milliseconds: 2))
+        ..setContext('n', 1);
+      await cache.getAudio(
+          paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(e.pending, 1); // paragraph 1 is preloading
+      final waiting = cache.getAudio(
+          paragraphIndex: 1, paragraphText: paras[1], allParagraphs: paras);
+      cache.setPlaybackActive(false);
+      expect(await waiting, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(e.pending, 0);
+      await cache.clearCache();
+    });
+
     test('a new chapter does not wait for the old chapter', () async {
       final e = _SlowDeviceEngine();
       final cache = make(e)..setContext('n', 1);

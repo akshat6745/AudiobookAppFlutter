@@ -12,6 +12,7 @@ import '../providers/online_voices_provider.dart';
 import '../providers/voice_preferences_provider.dart';
 import '../services/tts/remote_tts_engine.dart';
 import '../theme/app_theme.dart';
+import '../services/load_error.dart';
 
 enum _GenderFilter { all, female, male }
 
@@ -171,7 +172,7 @@ class _OnlineVoicePickerSheetState
             error: (e, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text('Could not load online voices: $e'),
+                child: Text("Couldn't load the online voices. ${loadErrorText(e)}"),
               ),
             ),
             data: (all) {

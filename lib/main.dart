@@ -26,6 +26,7 @@ import 'services/tts/tts_engine.dart';
 import 'theme/app_theme.dart';
 import 'lumen/lumen_root.dart';
 import 'lumen/lumen_settings.dart';
+import 'widgets/app_messenger.dart';
 
 /// Attaches the access token to backend requests. Held here so the app widget
 /// can register its "token rejected" handler once the router exists.
@@ -289,9 +290,11 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
       title: 'Audiobook Reader',
       theme: lumen ? buildLumenTheme() : buildTheme(),
       routerConfig: _router,
-      scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => LumenRoot(router: _router, child: child!),
+      builder: (context, child) => LumenRoot(
+        router: _router,
+        child: AppMessenger(key: _messengerKey, child: child!),
+      ),
     );
   }
 }

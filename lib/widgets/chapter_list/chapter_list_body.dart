@@ -4,6 +4,7 @@ import '../../models/chapter.dart';
 import '../../models/downloaded_chapter.dart';
 import '../../theme/app_theme.dart';
 import 'chapter_tile.dart';
+import '../../services/load_error.dart';
 
 /// The middle section of the chapter list screen — handles loading,
 /// error, and empty states for the current page and renders the list
@@ -65,7 +66,7 @@ class ChapterListBody extends StatelessWidget {
                   color: AppColors.accent, size: 32),
               const SizedBox(height: 12),
               Text(
-                'Could not load chapters:\n$error',
+                "Couldn't load the chapters.\n${loadErrorText(error)}",
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),

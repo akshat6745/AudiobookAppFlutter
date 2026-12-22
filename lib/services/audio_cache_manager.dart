@@ -254,6 +254,9 @@ class AudioCacheManager {
       } catch (_) {
         // Stale session or load failure — fall through to a fresh load.
       }
+      // Dropped because the listener paused: starting it again would keep the
+      // CPU busy for audio nobody wants. Play asks for it afresh.
+      if (_engine.isOnDevice && !_playbackActive) return null;
     }
 
     // The listener is waiting for this paragraph: on-device work for any
