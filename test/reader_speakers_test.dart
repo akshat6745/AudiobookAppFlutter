@@ -14,6 +14,7 @@ import 'package:audiobook_app/providers/ai_providers.dart';
 import 'package:audiobook_app/providers/audio_providers.dart';
 import 'package:audiobook_app/providers/playback_coordinator.dart';
 import 'package:audiobook_app/providers/progress_providers.dart';
+import 'package:audiobook_app/providers/reader_settings_provider.dart';
 import 'package:audiobook_app/screens/reader_screen.dart';
 import 'package:audiobook_app/services/api_client.dart';
 import 'package:audiobook_app/services/audio_handler.dart';
@@ -194,6 +195,23 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     expect(settings.hitTestable(), findsOneWidget);
+
+    await t.tap(settings);
+    await t.pumpAndSettle();
+    expect(find.textContaining('someone in disguise'), findsOneWidget);
+    await t.tap(find.text('Speaker names'));
+    await t.pumpAndSettle();
+    expect(find.text('Mr. Darcy'), findsNothing);
+    expect(find.text('“Is it?”'), findsOneWidget);
+    final saved = ProviderContainer();
+    addTearDown(saved.dispose);
+    saved.read(readerSettingsProvider);
+    await t.pump();
+    expect(saved.read(readerSettingsProvider).speakerNames, isFalse,
+        reason: 'the choice is remembered');
+    await t.tap(find.text('Speaker names'));
+    await t.pumpAndSettle();
+    expect(find.text('Mr. Darcy'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   });

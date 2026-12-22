@@ -22,8 +22,9 @@ class AboutScreen extends StatelessWidget {
       'Recaps, characters and Ask',
       'These are written by AI and can be wrong. So can the small names under '
           'paragraphs in the reader, which show who is speaking: they are '
-          'estimates and not part of the book. When you ask a question, it '
-          'is sent with your recent questions and passages from the book to '
+          'estimates and not part of the book. You can turn them off in the '
+          'reading settings. When you ask a question, it is sent with your '
+          'recent questions and passages from the book to '
           "Google's Gemini service, without your username. Google may use "
           "that text to improve its products, so please don't include "
           'personal information.',

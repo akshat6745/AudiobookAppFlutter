@@ -721,7 +721,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       style: textStyle,
                     )
                   : Text(line, style: textStyle);
-              final speaker = isTitle ? null : _speakers[index - 1];
+              final speaker = isTitle || !settings.speakerNames
+                  ? null
+                  : _speakers[index - 1];
               if (speaker != null) {
                 text = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1017,8 +1019,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final handler = ref.read(audioHandlerProvider);
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
+        builder: (ctx, setModal) => SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1065,7 +1069,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         onSelectionChanged: (v) =>
                             notifier.update(settings.copyWith(serif: v.first)),
                       ),
-                      const SizedBox(height: AppSpace.md),
+                      const SizedBox(height: AppSpace.sm),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Speaker names'),
+                        subtitle: const Text(
+                          'Shows who is speaking under a paragraph. The names '
+                          'come from AI and can be wrong. They may also give '
+                          'away someone in disguise, or a full name the book '
+                          'has not revealed yet.',
+                          style: TextStyle(
+                              fontSize: 13, color: AppColors.textMuted),
+                        ),
+                        value: settings.speakerNames,
+                        onChanged: (v) => notifier
+                            .update(settings.copyWith(speakerNames: v)),
+                      ),
                     ],
                   );
                 },

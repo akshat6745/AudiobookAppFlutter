@@ -8,22 +8,36 @@ class ReaderSettings {
   final double fontSize;
   final bool serif;
 
-  const ReaderSettings({this.fontSize = 18, this.serif = true});
+  /// Who is speaking, in small letters under the paragraph.
+  final bool speakerNames;
+
+  const ReaderSettings({
+    this.fontSize = 18,
+    this.serif = true,
+    this.speakerNames = true,
+  });
 
   static const minFont = 14.0;
   static const maxFont = 26.0;
 
-  ReaderSettings copyWith({double? fontSize, bool? serif}) => ReaderSettings(
+  ReaderSettings copyWith({double? fontSize, bool? serif, bool? speakerNames}) =>
+      ReaderSettings(
         fontSize: (fontSize ?? this.fontSize).clamp(minFont, maxFont),
         serif: serif ?? this.serif,
+        speakerNames: speakerNames ?? this.speakerNames,
       );
 
-  Map<String, dynamic> toJson() => {'fontSize': fontSize, 'serif': serif};
+  Map<String, dynamic> toJson() => {
+        'fontSize': fontSize,
+        'serif': serif,
+        'speakerNames': speakerNames,
+      };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) =>
       const ReaderSettings().copyWith(
         fontSize: (json['fontSize'] as num?)?.toDouble(),
         serif: json['serif'] as bool?,
+        speakerNames: json['speakerNames'] as bool?,
       );
 }
 
