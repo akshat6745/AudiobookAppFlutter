@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../lumen/chapter_names.dart';
+import '../lumen/aura_palette.dart';
+import '../lumen/lumen_backdrop.dart';
 import '../lumen/lumen_settings.dart';
 import 'package:go_router/go_router.dart';
 
@@ -428,8 +430,10 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
     // the whole list.
     final downloadItems = ref.watch(downloadsProvider.select((s) => s.items));
 
-    return Scaffold(
+    final page = Scaffold(
+      backgroundColor: lumen ? Colors.transparent : null,
       appBar: AppBar(
+        backgroundColor: lumen ? Colors.transparent : null,
         // The header carries the title; keep the bar quiet.
         title: const SizedBox.shrink(),
         actions: [
@@ -476,6 +480,11 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
             _body(position, downloadItems,
                 bottomPadding: _totalPages > 1 || !lumen ? 8 : player + 8),
       ),
+    );
+    if (!lumen) return page;
+    return LumenBackdrop(
+      accent: ref.watch(accentForSlugProvider(widget.novel.slug)),
+      child: page,
     );
   }
 

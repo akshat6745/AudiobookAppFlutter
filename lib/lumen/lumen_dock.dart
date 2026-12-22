@@ -11,6 +11,7 @@ import '../widgets/bottom_player_height.dart';
 import 'aura_palette.dart';
 import 'chapter_names.dart';
 import 'listening_time.dart';
+import 'lumen_backdrop.dart';
 import 'lumen_fx.dart';
 import 'lumen_player.dart';
 import 'lumen_settings.dart';
@@ -77,8 +78,10 @@ class LumenDockHost extends StatefulWidget {
 class _LumenDockHostState extends State<LumenDockHost> {
   late final OverlayEntry _entry = OverlayEntry(
     builder: (_) => ListenableBuilder(
-      listenable: Listenable.merge(
-          [widget.router.routerDelegate, lumenPopupObserver.open]),
+      listenable: Listenable.merge([
+        widget.router.routerDelegate,
+        lumenPopupObserver.open,
+      ]),
       builder: (context, _) {
         final path = LumenNav.path;
         final popup = lumenPopupObserver.open.value > 0;
@@ -97,8 +100,9 @@ class _LumenDockHostState extends State<LumenDockHost> {
             maintainState: true,
             maintainAnimation: true,
             child: LumenDock(
-                path: path,
-                tabs: LumenNav.tabPaths.any((t) => path.startsWith(t))),
+              path: path,
+              tabs: LumenNav.tabPaths.any((t) => path.startsWith(t)),
+            ),
           ),
         );
       },
@@ -151,7 +155,9 @@ class _LumenDockState extends ConsumerState<LumenDock>
   // far enough (or flick) and it slides away and playback stops.
   final _slide = ValueNotifier(Offset.zero);
   late final AnimationController _slideAnim = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 200));
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  );
   bool _downDrag = false;
   final _portal = OverlayPortalController();
   final _capsuleKey = GlobalKey();
@@ -187,9 +193,10 @@ class _LumenDockState extends ConsumerState<LumenDock>
   void _claimBack(bool open) {
     if (!mounted) return;
     NavigationNotification(
-            canHandlePop: open || (LumenNav.router?.canPop() ?? false))
-        .dispatch(context);
+      canHandlePop: open || (LumenNav.router?.canPop() ?? false),
+    ).dispatch(context);
   }
+
   Future<bool> _onBack() async {
     if (!_portal.isShowing) return false;
     close();
@@ -211,7 +218,8 @@ class _LumenDockState extends ConsumerState<LumenDock>
   }
 
   void _onStatus(AnimationStatus s) {
-    final closed = s == AnimationStatus.dismissed ||
+    final closed =
+        s == AnimationStatus.dismissed ||
         (s == AnimationStatus.completed && _morph.value <= 0.001);
     if (closed && _portal.isShowing) {
       _portal.hide();
@@ -241,8 +249,13 @@ class _LumenDockState extends ConsumerState<LumenDock>
 
   Future<void> _slideTo(Offset to, {required bool dismiss}) async {
     final from = _slide.value;
-    void step() => _slide.value = Offset.lerp(from, to,
-        (dismiss ? Curves.easeIn : Curves.easeOutBack).transform(_slideAnim.value))!;
+    void step() => _slide.value = Offset.lerp(
+      from,
+      to,
+      (dismiss ? Curves.easeIn : Curves.easeOutBack).transform(
+        _slideAnim.value,
+      ),
+    )!;
     _slideAnim
       ..reset()
       ..addListener(step);
@@ -275,7 +288,10 @@ class _LumenDockState extends ConsumerState<LumenDock>
     // Pulling the closed bar down dismisses it instead of opening.
     if (!_portal.isShowing && (_downDrag || d.delta.dy > 0)) {
       _downDrag = true;
-      _slide.value = Offset(0, (_slide.value.dy + d.delta.dy).clamp(0.0, 400.0));
+      _slide.value = Offset(
+        0,
+        (_slide.value.dy + d.delta.dy).clamp(0.0, 400.0),
+      );
       return;
     }
     _begin();
@@ -303,8 +319,13 @@ class _LumenDockState extends ConsumerState<LumenDock>
       open = vy < -250 || _morph.value > 0.15;
     }
     if (!open) _captureRect();
-    LumenMotion.run(_morph, open ? 1 : 0, LumenSpring.morph,
-        velocity: -vy / _travel, reduced: _reduced);
+    LumenMotion.run(
+      _morph,
+      open ? 1 : 0,
+      LumenSpring.morph,
+      velocity: -vy / _travel,
+      reduced: _reduced,
+    );
   }
 
   void open() {
@@ -323,7 +344,9 @@ class _LumenDockState extends ConsumerState<LumenDock>
   Widget build(BuildContext context) {
     // A book is loaded (not just "a paragraph is active"): stays put between
     // paragraphs and chapters instead of collapsing and re-expanding.
-    final playing = ref.watch(audioStateProvider.select((s) => s.novel != null));
+    final playing = ref.watch(
+      audioStateProvider.select((s) => s.novel != null),
+    );
     if (!playing && !widget.tabs) return const SizedBox.shrink();
     _reduced = lumenReduced(context);
 
@@ -371,38 +394,62 @@ class _LumenDockState extends ConsumerState<LumenDock>
               child: child,
             ),
           ),
-          // Solid, so nothing scrolls half-hidden behind the controls.
-          child: ColoredBox(
-            color: LumenColors.base,
-            child: SafeArea(
-              top: false,
-              // Fixed-height controls: cap text growth here. The full player
-              // and every screen honour system text size.
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: 1.3,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (playing)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                            12, 8, 12, widget.tabs ? 0 : 12),
-                        child: Semantics(
-                          hint: 'Swipe sideways or down to stop playback',
-                          child: GestureDetector(
-                            onVerticalDragUpdate: _dragUpdate,
-                            onVerticalDragEnd: _dragEnd,
-                            onHorizontalDragUpdate: _hDragUpdate,
-                            onHorizontalDragEnd: _hDragEnd,
-                            child: mini,
-                          ),
-                        ),
-                      ),
-                    if (widget.tabs) _Tabs(path: widget.path),
-                  ],
+          // Solid behind the controls; the page fades out just above them.
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IgnorePointer(
+                child: Container(
+                  height: 20,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        LumenColors.base.withValues(alpha: 0),
+                        LumenColors.base,
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
+              ColoredBox(
+                color: LumenColors.base,
+                child: SafeArea(
+                  top: false,
+                  // Fixed-height controls: cap text growth here. The full player
+                  // and every screen honour system text size.
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (playing)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              12,
+                              0,
+                              12,
+                              widget.tabs ? 0 : 12,
+                            ),
+                            child: Semantics(
+                              hint: 'Swipe sideways or down to stop playback',
+                              child: GestureDetector(
+                                onVerticalDragUpdate: _dragUpdate,
+                                onVerticalDragEnd: _dragEnd,
+                                onHorizontalDragUpdate: _hDragUpdate,
+                                onHorizontalDragEnd: _hDragEnd,
+                                child: mini,
+                              ),
+                            ),
+                          ),
+                        if (widget.tabs) _Tabs(path: widget.path),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -410,50 +457,93 @@ class _LumenDockState extends ConsumerState<LumenDock>
   }
 }
 
-/// Library, Downloads, You: words, not icons, on a solid bar.
-class _Tabs extends StatelessWidget {
+/// Library, Downloads, You, with a pill that slides to the open one.
+class _Tabs extends ConsumerWidget {
   const _Tabs({required this.path});
   final String path;
 
   static const _tabs = [
-    ('/novels', 'Library'),
-    ('/downloads', 'Downloads'),
-    ('/profile', 'You'),
+    ('/novels', 'Library', Icons.auto_stories_outlined, Icons.auto_stories),
+    ('/downloads', 'Downloads', Icons.download_outlined, Icons.download),
+    ('/profile', 'You', Icons.person_outline_rounded, Icons.person_rounded),
   ];
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 58,
-        child: Row(
-          children: [
-            for (final (route, label) in _tabs)
-              Expanded(
-                child: Semantics(
-                  selected: path.startsWith(route),
-                  button: true,
-                  child: InkResponse(
-                    onTap: () => LumenNav.go(route),
-                    radius: 44,
-                    child: Center(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: path.startsWith(route)
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: path.startsWith(route)
-                              ? LumenColors.ink
-                              : LumenColors.muted,
-                        ),
-                      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accent = ref.watch(currentAccentProvider);
+    final open = _tabs.indexWhere((t) => path.startsWith(t.$1));
+    return SizedBox(
+      height: 68,
+      child: Stack(
+        children: [
+          if (open >= 0)
+            AnimatedAlign(
+              duration: lumenReduced(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment(open - 1.0, -1),
+              child: FractionallySizedBox(
+                widthFactor: 1 / _tabs.length,
+                child: Center(
+                  heightFactor: 1,
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    width: 60,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: lumenTint(accent, 0.24),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
-      );
+            ),
+          Row(
+            children: [
+              for (final (i, (route, label, icon, filled)) in _tabs.indexed)
+                Expanded(
+                  child: Semantics(
+                    selected: i == open,
+                    button: true,
+                    child: InkResponse(
+                      onTap: () => LumenNav.go(route),
+                      radius: 44,
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 32,
+                            child: Icon(
+                              i == open ? filled : icon,
+                              size: 22,
+                              color: i == open ? accent : LumenColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: i == open
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: i == open
+                                  ? LumenColors.ink
+                                  : LumenColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MiniPlayer extends ConsumerWidget {
@@ -475,91 +565,108 @@ class _MiniPlayer extends ConsumerWidget {
       if (s.content.isNotEmpty) timeline.leftLabel(done, s.playbackSpeed),
     ].join(' · ');
     return ClipRSuperellipse(
-      borderRadius: BorderRadius.circular(18),
-      child: ColoredBox(
-        color: LumenColors.raised,
-        child: Stack(
+      borderRadius: BorderRadius.circular(22),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 450),
+        color: lumenTint(accent, 0.17),
+        child: Row(
           children: [
-            Row(
-              children: [
-                const SizedBox(width: 10),
-                if (novel != null)
-                  BookCover(slug: novel.slug, title: novel.title, width: 32),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Semantics(
-                    container: true,
-                    button: true,
-                    hint: 'Opens the player',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onOpen,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
+            const SizedBox(width: 10),
+            if (novel != null)
+              BookCover(
+                slug: novel.slug,
+                title: novel.title,
+                width: 32,
+                radius: 7,
+              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(
+                container: true,
+                button: true,
+                hint: 'Opens the player',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onOpen,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        novel?.title ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: LumenColors.ink,
+                        ),
+                      ),
+                      Row(
                         children: [
-                          Text(novel?.title ?? '',
+                          if (sleep)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 4),
+                              child: Icon(
+                                Icons.bedtime_outlined,
+                                size: 13,
+                                color: LumenColors.muted,
+                                semanticLabel: 'Sleep timer on',
+                              ),
+                            ),
+                          Expanded(
+                            child: Text(
+                              where,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  height: 1.3,
-                                  fontWeight: FontWeight.w600,
-                                  color: LumenColors.ink)),
-                          Row(
-                            children: [
-                              if (sleep)
-                                const Padding(
-                                  padding: EdgeInsets.only(right: 4),
-                                  child: Icon(Icons.bedtime_outlined,
-                                      size: 13,
-                                      color: LumenColors.muted,
-                                      semanticLabel: 'Sleep timer on'),
-                                ),
-                              Expanded(
-                                child: Text(where,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: LumenText.small),
-                              ),
-                            ],
+                              style: LumenText.small,
+                            ),
                           ),
                         ],
                       ),
-                    ),
+                    ],
                   ),
-                ),
-                IconButton(
-                  tooltip: steady ? 'Pause' : 'Play',
-                  constraints:
-                      const BoxConstraints.tightFor(width: 48, height: 48),
-                  iconSize: 28,
-                  color: LumenColors.ink,
-                  onPressed: () {
-                    if (ref.read(lumenSettingsProvider).haptics) {
-                      LumenHaptics.land();
-                    }
-                    lumenToggle(ref);
-                  },
-                  icon: Icon(
-                      steady ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                ),
-                const SizedBox(width: 8),
-              ],
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: ExcludeSemantics(
-                child: LinearProgressIndicator(
-                  value: done,
-                  minHeight: 2,
-                  color: accent,
-                  backgroundColor: Colors.transparent,
                 ),
               ),
             ),
+            IconButton(
+              tooltip: steady ? 'Pause' : 'Play',
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              padding: EdgeInsets.zero,
+              color: LumenColors.ink,
+              onPressed: () {
+                if (ref.read(lumenSettingsProvider).haptics) {
+                  LumenHaptics.land();
+                }
+                lumenToggle(ref);
+              },
+              // The ring is how far the chapter has come.
+              icon: Stack(
+                alignment: Alignment.center,
+                children: [
+                  ExcludeSemantics(
+                    child: SizedBox.square(
+                      dimension: 42,
+                      child: CircularProgressIndicator(
+                        value: done,
+                        strokeWidth: 2.5,
+                        strokeCap: StrokeCap.round,
+                        color: accent,
+                        backgroundColor: LumenColors.ink.withValues(
+                          alpha: 0.14,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    steady ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    size: 24,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
           ],
         ),
       ),
@@ -589,8 +696,11 @@ class _MorphLayer extends StatelessWidget {
     // The player as one opaque layer, built once; the animation only moves
     // it (a transform), so opening and closing cost almost nothing.
     final player = RepaintBoundary(
-      child: ColoredBox(
-        color: LumenColors.base,
+      child: Consumer(
+        builder: (_, ref, player) => LumenBackdrop(
+          accent: ref.watch(currentAccentProvider),
+          child: player!,
+        ),
         child: LumenPlayer(
           onClose: onClose,
           onDragUpdate: onDragUpdate,
@@ -615,7 +725,8 @@ class _MorphLayer extends StatelessWidget {
                 child: GestureDetector(
                   onTap: onClose,
                   child: ColoredBox(
-                      color: Colors.black.withValues(alpha: 0.5 * t)),
+                    color: Colors.black.withValues(alpha: 0.5 * t),
+                  ),
                 ),
               ),
             ),
@@ -629,8 +740,9 @@ class _MorphLayer extends StatelessWidget {
                   child: Opacity(
                     opacity: (t / 0.15).clamp(0.0, 1.0),
                     child: ClipRRect(
-                      borderRadius:
-                          BorderRadius.vertical(top: Radius.circular(radius)),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(radius),
+                      ),
                       child: child,
                     ),
                   ),

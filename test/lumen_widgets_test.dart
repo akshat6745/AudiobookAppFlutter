@@ -13,16 +13,38 @@ import 'package:audiobook_app/models/chapter.dart';
 import 'package:audiobook_app/models/novel.dart';
 import 'package:audiobook_app/providers/ai_providers.dart';
 import 'package:audiobook_app/providers/audio_providers.dart';
+import 'package:audiobook_app/providers/playback_coordinator.dart';
 import 'package:audiobook_app/providers/progress_providers.dart';
+import 'package:audiobook_app/services/audio_handler.dart';
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rxdart/rxdart.dart';
 
 class _Progress extends ProgressNotifier {
   _Progress(Map<String, ReadingPosition> p) : super(null) {
     state = p;
   }
 }
+
+/// A player that is there but silent.
+class _Handler extends Fake implements AudiobookHandler {
+  @override
+  final playbackState = BehaviorSubject.seeded(PlaybackState());
+  @override
+  int? get loadedIndex => null;
+  @override
+  Duration get position => Duration.zero;
+  @override
+  Duration? get duration => null;
+  @override
+  String? get currentAudioUri => null;
+  @override
+  Duration get filePosition => Duration.zero;
+}
+
+class _Coordinator extends Fake implements PlaybackCoordinator {}
 
 Novel _book(String slug, {int chapters = 10}) => Novel(
       id: slug,
@@ -46,6 +68,9 @@ Widget _app(Widget child,
         progressProvider.overrideWith((_) => _Progress(progress)),
         auraForSlugProvider.overrideWith((_, _) async => AuraColors.fallback),
         recapProvider.overrideWith((_, _) async => null),
+        aiFeaturesProvider.overrideWith((_) async => const <String>{}),
+        audioHandlerProvider.overrideWithValue(_Handler()),
+        playbackCoordinatorProvider.overrideWithValue(_Coordinator()),
         chapterInfoProvider.overrideWith((_, key) => Chapter(
             chapterNumber: key.$2,
             chapterTitle: 'CHAPTER II. THE STORM',
@@ -157,6 +182,9 @@ void main() {
       expect(find.text('Resume'), findsOneWidget);
       expect(find.text('Chapter 2\n40% of the book'), findsOneWidget);
       expect(find.text('Continue'), findsOneWidget);
+      // Below the fold at large text sizes.
+      await t.ensureVisible(find.text('The book5').first);
+      await t.pump();
       await t.tap(find.text('The book5').first);
       expect(opened?.slug, 'book5');
 
@@ -176,6 +204,37 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
       expect(find.text('Resume chapter 2'), findsOneWidget);
+    });
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('player shows the spoken paragraph at ${scale}x text',
+        (t) async {
+      t.view.physicalSize = const Size(360, 640);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(_app(
+        LumenPlayer(
+            onClose: () {}, onDragUpdate: (_) {}, onDragEnd: (_) {}),
+        textScale: scale,
+      ));
+      final audio = ProviderScope.containerOf(
+              t.element(find.byType(LumenPlayer)))
+          .read(audioStateProvider.notifier);
+      audio.loadChapter(
+        novel: _book('b'),
+        chapter:
+            const Chapter(chapterNumber: 3, chapterTitle: 'CHAPTER II. X'),
+        content: ['CHAPTER II. X', 'First one.', 'A long one. ' * 80],
+      );
+      for (final (i, start) in [(1, 'First one.'), (2, 'A long one.')]) {
+        audio.setCurrentIndex(i);
+        await t.pump(const Duration(milliseconds: 500));
+        expect(find.textContaining(start, findRichText: true), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
     });
   }
 

@@ -27,5 +27,12 @@ Mockup: `calm_mockup.html` (Library, Book, Reading, Player, Ask).
 - Library shows "8% of the book" until a chapter is loaded, then the time left. Times are estimates (160 words a minute, by speed).
 - The voice line's bars follow sentence length, not real audio (that is made paragraph by paragraph).
 - The reader follows the voice by default; its controls fade after 5 s of listening, never with a screen reader on.
-- The player no longer shows the spoken paragraph; "Text: Follow" opens it.
 - The voice itself still says the app's number ("Chapter 3: CHAPTER II"); only the screens use the book's own.
+
+**Second pass, same day: the user found it too plain and asked for "a bit more modern"**
+- Each page is lit from the top by the book's colour (`LumenBackdrop`, a still gradient), and the main buttons, tab pill, mini player and current chapter use it too.
+- Library: the current book is a card; "Continue" is a sideways row; progress is a bar.
+- Tabs have icons again, with a pill that slides between them.
+- Player: the spoken paragraph with its words lighting up (`SpokenText`), option tiles with icons, a play button that is squarer while playing.
+- Ask: a real on/off switch for spoilers (the user prefers it to a text link), and questions as bubbles.
+- Reader: when the bar fades, the text fills the whole screen.

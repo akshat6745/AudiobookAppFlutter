@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../lumen/aura_palette.dart';
+import '../lumen/lumen_backdrop.dart';
 import '../lumen/lumen_settings.dart';
 import '../widgets/global_mini_player.dart';
 
@@ -21,7 +23,10 @@ class MainShell extends ConsumerWidget {
       // Lumen: one global dock (LumenRoot) replaces both the tab bar and
       // the mini player, above every route, so it never moves in
       // transitions.
-      return Scaffold(body: child);
+      return LumenBackdrop(
+        accent: ref.watch(currentAccentProvider),
+        child: Scaffold(backgroundColor: Colors.transparent, body: child),
+      );
     }
     final location = GoRouterState.of(context).uri.path;
     final index = _indexFromRoute(location);

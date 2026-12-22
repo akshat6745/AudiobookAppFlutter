@@ -9,15 +9,17 @@ import '../providers/playback_coordinator.dart';
 import '../providers/sleep_timer_provider.dart';
 import '../router.dart';
 import '../services/tts/kokoro_voices.dart';
-import '../widgets/book_cover.dart';
 import '../widgets/now_playing_modal.dart';
 import '../widgets/story_sheet.dart';
+import 'aura_palette.dart';
 import 'chapter_names.dart';
+import 'lumen_backdrop.dart';
 import 'lumen_dock.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
 import 'playback_pulse.dart';
+import 'spoken_text.dart';
 import 'voice_line.dart';
 
 /// Full player: the cover, where you are, the voice line, one big play
@@ -43,6 +45,7 @@ class LumenPlayer extends ConsumerWidget {
     final steady = ref.watch(steadyNarratingProvider);
     final voice = ref.watch(narratorVoiceProvider);
     final coord = ref.read(playbackCoordinatorProvider);
+    final accent = ref.watch(currentAccentProvider);
     final name = chapter == null ? null : ChapterName.of(chapter);
 
     void haptic(VoidCallback h) {
@@ -59,15 +62,20 @@ class LumenPlayer extends ConsumerWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
                       tooltip: 'Close player',
                       onPressed: onClose,
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                          size: 30),
+                      icon: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 30,
+                      ),
                     ),
                     if (novel != null)
                       StoryButton(
@@ -88,41 +96,59 @@ class LumenPlayer extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           if (novel != null)
-                            BookCover(
-                              slug: novel.slug,
-                              title: novel.title,
-                              // Shrinks on short screens so the controls
-                              // always fit.
-                              width: math.min(
-                                  226, math.max(90, (box.maxHeight - 390) / 1.5)),
+                            // Steps back a little while paused.
+                            AnimatedScale(
+                              scale: steady || lumenReduced(context) ? 1 : 0.93,
+                              duration: const Duration(milliseconds: 320),
+                              curve: Curves.easeOutCubic,
+                              child: LumenCover(
+                                slug: novel.slug,
+                                title: novel.title,
+                                radius: 18,
+                                // Shrinks on short screens so the controls
+                                // always fit.
+                                width: math.min(
+                                  200,
+                                  math.max(
+                                    84,
+                                    (box.maxHeight -
+                                            445 -
+                                            SpokenText.heightOf(context)) /
+                                        1.5,
+                                  ),
+                                ),
+                              ),
                             ),
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
                                   novel?.title ?? '',
-                                  textAlign: TextAlign.center,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: LumenText.book,
+                                  style: LumenText.book.copyWith(fontSize: 26),
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
                                   name == null
                                       ? ''
                                       : name.name == name.short
-                                          ? name.short
-                                          : '${name.short} · ${name.title}',
-                                  textAlign: TextAlign.center,
+                                      ? name.short
+                                      : '${name.short} · ${name.title}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      fontSize: 15, color: LumenColors.muted),
+                                    fontSize: 15,
+                                    color: LumenColors.text,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
+                          SpokenText(onTap: () => _readAlong(ref)),
+                          const SizedBox(height: 8),
                           const VoiceLine(),
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 14),
@@ -143,16 +169,24 @@ class LumenPlayer extends ConsumerWidget {
                                   iconSize: 38,
                                   style: IconButton.styleFrom(
                                     fixedSize: const Size.square(76),
-                                    backgroundColor: LumenColors.ink,
+                                    backgroundColor: accent,
                                     foregroundColor: LumenColors.base,
+                                    // Round when paused, squarer when playing.
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        steady ? 26 : 38,
+                                      ),
+                                    ),
                                   ),
                                   onPressed: () {
                                     haptic(LumenHaptics.land);
                                     lumenToggle(ref);
                                   },
-                                  icon: Icon(steady
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded),
+                                  icon: Icon(
+                                    steady
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                  ),
                                 ),
                                 const SizedBox(width: 28),
                                 IconButton(
@@ -170,26 +204,33 @@ class LumenPlayer extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _Option(
+                                icon: Icons.speed_rounded,
                                 value: speedLabel(speed),
                                 label: 'Speed',
                                 onTap: () {
                                   haptic(LumenHaptics.tick);
                                   final i = _speeds.indexWhere(
-                                      (v) => (v - speed).abs() < 0.01);
+                                    (v) => (v - speed).abs() < 0.01,
+                                  );
                                   coord.setSpeed(
-                                      _speeds[(i + 1) % _speeds.length]);
+                                    _speeds[(i + 1) % _speeds.length],
+                                  );
                                 },
                               ),
-                              _SleepOption(onTap: () {
-                                haptic(LumenHaptics.tick);
-                                cycleSleepTimer(ref);
-                              }),
+                              _SleepOption(
+                                onTap: () {
+                                  haptic(LumenHaptics.tick);
+                                  cycleSleepTimer(ref);
+                                },
+                              ),
                               _Option(
+                                icon: Icons.graphic_eq_rounded,
                                 value: voiceLabel(voice),
                                 label: 'Voice',
                                 onTap: () => _leaveFor(showVoicesSheet),
                               ),
                               _Option(
+                                icon: Icons.menu_book_rounded,
                                 value: 'Follow',
                                 label: 'Text',
                                 onTap: () => _readAlong(ref),
@@ -226,17 +267,22 @@ class LumenPlayer extends ConsumerWidget {
     final chapter = s.chapter;
     if (novel == null || chapter == null) return;
     final args = ReaderArgs(
-        novel: novel, chapter: chapter, startParagraph: s.currentIndex);
+      novel: novel,
+      chapter: chapter,
+      startParagraph: s.currentIndex,
+    );
     final router = LumenNav.router;
     if (router == null) return;
     final onReader = LumenNav.path == '/reader';
     onClose();
     // Let the player start closing first, then navigate.
-    unawaited(Future.delayed(const Duration(milliseconds: 120), () {
-      onReader
-          ? router.pushReplacement('/reader', extra: args)
-          : router.push('/reader', extra: args);
-    }));
+    unawaited(
+      Future.delayed(const Duration(milliseconds: 120), () {
+        onReader
+            ? router.pushReplacement('/reader', extra: args)
+            : router.push('/reader', extra: args);
+      }),
+    );
   }
 }
 
@@ -262,52 +308,86 @@ class _SleepOptionState extends ConsumerState<_SleepOption> {
   Widget build(BuildContext context) {
     final st = ref.watch(sleepTimerProvider);
     if (st.mode == SleepTimerMode.duration) {
-      _tick ??=
-          Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+      _tick ??= Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => setState(() {}),
+      );
     } else {
       _tick?.cancel();
       _tick = null;
     }
-    return _Option(value: sleepLabel(st), label: 'Sleep', onTap: widget.onTap);
+    return _Option(
+      icon: Icons.bedtime_outlined,
+      value: sleepLabel(st),
+      label: 'Sleep',
+      on: st.isActive,
+      onTap: widget.onTap,
+    );
   }
 }
 
 class _Option extends StatelessWidget {
-  const _Option({required this.value, required this.label, required this.onTap});
+  const _Option({
+    required this.icon,
+    required this.value,
+    required this.label,
+    required this.onTap,
+    this.on = false,
+  });
+  final IconData icon;
+
+  /// Lit while it is doing something (sleep timer running).
+  final bool on;
   final String value;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Expanded(
-        child: Semantics(
-          button: true,
-          label: '$label, $value',
-          excludeSemantics: true,
+    child: Semantics(
+      button: true,
+      label: '$label, $value',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Material(
+          color: LumenColors.ink.withValues(alpha: on ? 0.18 : 0.07),
+          borderRadius: BorderRadius.circular(LumenRadius.md),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
-            borderRadius: BorderRadius.circular(LumenRadius.sm),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
               child: Column(
                 children: [
-                  Text(value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: LumenColors.ink)),
+                  Icon(icon, size: 20, color: LumenColors.text),
+                  const SizedBox(height: 6),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: LumenColors.ink,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Text(label,
-                      style: const TextStyle(
-                          fontSize: 12, color: LumenColors.muted)),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: LumenColors.muted,
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// "1×", "1.25×".
@@ -319,8 +399,10 @@ String speedLabel(double v) {
 /// "Michael", or the name inside an online id ("en-US-AriaNeural" → "Aria").
 String voiceLabel(String id) =>
     KokoroVoices.byId(id)?.name ??
-    id.split('-').last.replaceFirst(
-        RegExp(r'(Multilingual)?(Expressive)?Neural$'), '');
+    id
+        .split('-')
+        .last
+        .replaceFirst(RegExp(r'(Multilingual)?(Expressive)?Neural$'), '');
 
 const _sleepCycle = <Duration?>[
   Duration(minutes: 15),
@@ -348,8 +430,8 @@ void cycleSleepTimer(WidgetRef ref) {
 }
 
 String sleepLabel(SleepTimerState st) => switch (st.mode) {
-      SleepTimerMode.off => 'Off',
-      SleepTimerMode.endOfChapter => 'Ch. end',
-      SleepTimerMode.duration =>
-        '${((st.remaining()?.inSeconds ?? 0) / 60).ceil()} min',
-    };
+  SleepTimerMode.off => 'Off',
+  SleepTimerMode.endOfChapter => 'Ch. end',
+  SleepTimerMode.duration =>
+    '${((st.remaining()?.inSeconds ?? 0) / 60).ceil()} min',
+};

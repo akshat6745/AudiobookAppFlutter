@@ -29,6 +29,7 @@ class LumenColors {
 class LumenRadius {
   static const sm = 12.0;
   static const md = 18.0;
+  static const lg = 28.0;
 }
 
 /// The four springs. All motion goes through these; under "reduce motion"
@@ -73,14 +74,17 @@ class LumenMotion {
 
 class LumenText {
   static const page = TextStyle(
-    fontSize: 28,
-    height: 1.2,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.5,
+    fontSize: 32,
+    height: 1.15,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.9,
     color: LumenColors.ink,
   );
   static const section = TextStyle(
-      fontSize: 16, fontWeight: FontWeight.w600, color: LumenColors.ink);
+      fontSize: 19,
+      fontWeight: FontWeight.w600,
+      letterSpacing: -0.3,
+      color: LumenColors.ink);
   static const small = TextStyle(fontSize: 13, color: LumenColors.muted);
 
   /// Book titles and anything quoted from a book.
@@ -94,9 +98,18 @@ class LumenText {
   );
 }
 
-/// The one main action of a screen: a light pill.
-ButtonStyle lumenPill(double height) => FilledButton.styleFrom(
-      backgroundColor: LumenColors.ink,
+/// The book's colour as a dark surface: [lightness] 0.1 (barely) to 0.3.
+Color lumenTint(Color accent, double lightness) {
+  final c = HSLColor.fromColor(accent);
+  return c
+      .withSaturation(c.saturation.clamp(0.0, 0.34))
+      .withLightness(lightness)
+      .toColor();
+}
+
+/// The one main action of a screen: a pill in the book's colour.
+ButtonStyle lumenPill(double height, Color color) => FilledButton.styleFrom(
+      backgroundColor: color,
       foregroundColor: LumenColors.base,
       minimumSize: Size(0, height),
       padding: const EdgeInsets.fromLTRB(16, 0, 20, 0),

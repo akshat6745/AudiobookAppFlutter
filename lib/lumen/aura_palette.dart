@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/audio_providers.dart';
+import '../providers/progress_providers.dart';
 import '../services/novel_api.dart';
 import '../services/storage.dart';
 import 'lumen_tokens.dart';
@@ -170,13 +171,25 @@ final auraForSlugProvider =
   return ref.read(auraRepositoryProvider).forSlug(slug);
 });
 
-/// The accent of the book that is playing (the fallback's when none is).
+/// The accent of the book that is playing, else of the one read last.
 final currentAccentProvider = Provider<Color>((ref) {
-  final slug = ref.watch(audioStateProvider.select((s) => s.novel?.slug));
+  final slug = ref.watch(audioStateProvider.select((s) => s.novel?.slug)) ??
+      ref.watch(progressProvider.select(_lastRead));
   return slug == null
       ? AuraColors.fallback.accent
       : ref.watch(accentForSlugProvider(slug));
 });
+
+String? _lastRead(Map<String, ReadingPosition> positions) {
+  String? slug;
+  DateTime? at;
+  for (final MapEntry(:key, :value) in positions.entries) {
+    final t = value.updatedAt;
+    if (t == null) return key; // written on this phone just now
+    if (at == null || t.isAfter(at)) (slug, at) = (key, t);
+  }
+  return slug;
+}
 
 final accentForSlugProvider = Provider.family<Color, String>((ref, slug) =>
     (ref.watch(auraForSlugProvider(slug)).valueOrNull ?? AuraColors.fallback)

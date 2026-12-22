@@ -27,7 +27,11 @@ class WordLightText extends ConsumerStatefulWidget {
     required this.style,
     this.textAlign,
     this.paragraphIndex,
+    this.onLit,
   });
+
+  /// Told how many characters are lit, whenever that changes.
+  final ValueChanged<int>? onLit;
 
   final String text;
 
@@ -61,7 +65,13 @@ class _WordLightTextState extends ConsumerState<WordLightText> {
   void _sync(PlaybackPulse p) {
     if (!_ours(p)) return;
     final n = litCharCount(widget.text, p.progress);
-    if (n > _lit) _lit = n;
+    if (n <= _lit) return;
+    _lit = n;
+    if (widget.onLit != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onLit?.call(_lit);
+      });
+    }
   }
 
   @override

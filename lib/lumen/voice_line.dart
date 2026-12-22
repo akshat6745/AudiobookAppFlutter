@@ -79,6 +79,8 @@ class _VoiceLineState extends ConsumerState<VoiceLine> {
             index, pulse.loadedIndex == index ? pulse.progress : 0);
     final at = _drag ?? timeline.fractionAt(index);
     final total = timeline.minutes / speed;
+    String said(double f) =>
+        '${(f * 100).round()}%, ${timeline.leftLabel(f, speed)}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,7 +88,11 @@ class _VoiceLineState extends ConsumerState<VoiceLine> {
         Semantics(
           slider: true,
           label: 'Position in chapter',
-          value: '${(at * 100).round()}%, ${timeline.leftLabel(at, speed)}',
+          value: said(at),
+          increasedValue: said(timeline.fractionAt(
+              math.max(0, math.min(index + 1, timeline.content.length - 1)))),
+          decreasedValue:
+              said(timeline.fractionAt(math.max(0, index - 1))),
           onIncrease: coord.playNext,
           onDecrease: coord.playPrevious,
           child: LayoutBuilder(
@@ -124,7 +130,11 @@ class _VoiceLineState extends ConsumerState<VoiceLine> {
             children: [
               Text(at * total < 0.5 ? 'Start' : minutesLabel(at * total),
                   style: LumenText.small),
-              Text(timeline.leftLabel(at, speed), style: LumenText.small),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(timeline.leftLabel(at, speed),
+                    textAlign: TextAlign.end, style: LumenText.small),
+              ),
             ],
           ),
         ),

@@ -9,8 +9,10 @@ import '../providers/progress_providers.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/bottom_player_height.dart';
 import '../widgets/recap_chip.dart';
+import 'aura_palette.dart';
 import 'chapter_names.dart';
 import 'listening_time.dart';
+import 'lumen_backdrop.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
@@ -61,94 +63,113 @@ class LumenLibraryView extends ConsumerWidget {
           if (progress[b.slug] != null && b.slug != r.$1.slug) b,
     ]..sort((a, b) => _recentFirst(progress[a.slug]!, progress[b.slug]!));
 
-    return LayoutBuilder(builder: (context, box) {
-      const gap = 14.0;
-      final cover = (box.maxWidth - 2 * _gutter - 2 * gap) / 3;
-      // Two lines of title, one of chapter, at the user's text size.
-      final text = MediaQuery.textScalerOf(context).scale(13) * 1.35 * 3 + 12;
-      final grid = SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 18,
-        crossAxisSpacing: gap,
-        mainAxisExtent: cover * 1.5 + text,
-      );
-      Widget tile(Novel b) => _Tile(
-            novel: b,
-            width: cover,
-            position: progress[b.slug],
-            selecting: selecting,
-            selected: selected.contains(b.slug),
-            onTap: () => onOpen(b),
-            onLongPress: onSelect(b),
-          );
-      Widget heading(String title, [int? count]) => SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(_gutter, 28, _gutter, 12),
-              child: Text.rich(
-                TextSpan(text: title, children: [
+    return LayoutBuilder(
+      builder: (context, box) {
+        const gap = 14.0;
+        final cover = (box.maxWidth - 2 * _gutter - 2 * gap) / 3;
+        // Two lines of title, one of chapter, at the user's text size.
+        final text = MediaQuery.textScalerOf(context).scale(13) * 1.35 * 3 + 12;
+        final grid = SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: 18,
+          crossAxisSpacing: gap,
+          mainAxisExtent: cover * 1.5 + text,
+        );
+        // Wide enough that the next book peeks in from the edge.
+        final rail = cover * 1.22;
+        Widget tile(Novel b, [double? width]) => _Tile(
+          novel: b,
+          width: width ?? cover,
+          position: progress[b.slug],
+          selecting: selecting,
+          selected: selected.contains(b.slug),
+          onTap: () => onOpen(b),
+          onLongPress: onSelect(b),
+        );
+        Widget heading(String title, [int? count]) => SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(_gutter, 28, _gutter, 12),
+            child: Text.rich(
+              TextSpan(
+                text: title,
+                children: [
                   if (count != null)
                     TextSpan(
-                        text: '  $count',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w400,
-                            color: LumenColors.muted)),
-                ]),
-                style: LumenText.section,
+                      text: '  $count',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w400,
+                        color: LumenColors.muted,
+                      ),
+                    ),
+                ],
               ),
+              style: LumenText.section,
             ),
-          );
+          ),
+        );
 
-      return RefreshIndicator(
-        onRefresh: onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            if (r != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(_gutter, 8, _gutter, 0),
-                  child: _Hero(novel: r.$1, position: r.$2, onOpen: onOpen),
+        return RefreshIndicator(
+          onRefresh: onRefresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              if (r != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    child: _Hero(novel: r.$1, position: r.$2, onOpen: onOpen),
+                  ),
                 ),
-              ),
-            if (started.isNotEmpty) ...[
-              heading('Continue'),
+              if (started.isNotEmpty) ...[
+                heading('Continue'),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: rail * 1.5 + text,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: _gutter),
+                      itemCount: started.length.clamp(0, 10),
+                      separatorBuilder: (_, _) => const SizedBox(width: gap),
+                      itemBuilder: (_, i) =>
+                          SizedBox(width: rail, child: tile(started[i], rail)),
+                    ),
+                  ),
+                ),
+              ],
+              heading('All books', books.length),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: _gutter),
                 sliver: SliverGrid(
                   gridDelegate: grid,
-                  delegate: SliverChildListDelegate(
-                      [for (final b in started.take(3)) tile(b)]),
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) => RemovalFade(
+                      id: 'book:${books[i].slug}',
+                      child: tile(books[i]),
+                    ),
+                    childCount: books.length,
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: bottomPlayerHeight,
+                  builder: (_, h, _) => SizedBox(height: h + 24),
                 ),
               ),
             ],
-            heading('All books', books.length),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: _gutter),
-              sliver: SliverGrid(
-                gridDelegate: grid,
-                delegate: SliverChildBuilderDelegate(
-                  (_, i) => RemovalFade(
-                      id: 'book:${books[i].slug}', child: tile(books[i])),
-                  childCount: books.length,
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: ValueListenableBuilder<double>(
-                valueListenable: bottomPlayerHeight,
-                builder: (_, h, _) => SizedBox(height: h + 24),
-              ),
-            ),
-          ],
-        ),
-      );
-    });
+          ),
+        );
+      },
+    );
   }
 }
 
 class _Hero extends ConsumerStatefulWidget {
-  const _Hero(
-      {required this.novel, required this.position, required this.onOpen});
+  const _Hero({
+    required this.novel,
+    required this.position,
+    required this.onOpen,
+  });
   final Novel novel;
   final ReadingPosition position;
   final void Function(Novel) onOpen;
@@ -176,109 +197,158 @@ class _HeroState extends ConsumerState<_Hero> {
         .playChapterParagraph(
           novel: widget.novel,
           chapter: Chapter(
-              chapterNumber: widget.position.chapter,
-              chapterTitle: 'Chapter ${widget.position.chapter}'),
+            chapterNumber: widget.position.chapter,
+            chapterTitle: 'Chapter ${widget.position.chapter}',
+          ),
           paragraphIndex: _paragraph,
         )
         .catchError((Object _) {
-      messenger.showSnackBar(const SnackBar(
-          content: Text("Couldn't load that chapter. "
-              'Check your connection and try again.')));
-    }).whenComplete(() {
-      if (mounted) setState(() => _starting = false);
-    });
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                "Couldn't load that chapter. "
+                'Check your connection and try again.',
+              ),
+            ),
+          );
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _starting = false);
+        });
   }
 
   @override
   Widget build(BuildContext context) {
     final novel = widget.novel;
     final number = widget.position.chapter;
-    final isLoaded = ref.watch(audioStateProvider.select((s) =>
-        s.novel?.slug == novel.slug &&
-        s.chapter?.chapterNumber == number &&
-        s.currentIndex != null));
+    final isLoaded = ref.watch(
+      audioStateProvider.select(
+        (s) =>
+            s.novel?.slug == novel.slug &&
+            s.chapter?.chapterNumber == number &&
+            s.currentIndex != null,
+      ),
+    );
     final isPlaying = isLoaded && ref.watch(steadyNarratingProvider);
     final info = ref.watch(chapterInfoProvider((novel.slug, number)));
 
+    final accent = ref.watch(accentForSlugProvider(novel.slug));
     final String? detail;
+    double? done; // of whatever [detail] measures
     if (isLoaded) {
       final timeline = ref.watch(chapterTimelineProvider);
-      final (index, speed) = ref.watch(audioStateProvider
-          .select((s) => (s.currentIndex ?? 0, s.playbackSpeed)));
-      detail = timeline.leftLabel(timeline.fractionAt(index), speed);
+      final (index, speed) = ref.watch(
+        audioStateProvider.select(
+          (s) => (s.currentIndex ?? 0, s.playbackSpeed),
+        ),
+      );
+      done = timeline.fractionAt(index);
+      detail = timeline.leftLabel(done, speed);
     } else if (_paragraph == 0 && info?.wordCount != null) {
       detail = minutesLabel(minutesForWords(info!.wordCount!));
     } else if (novel.chapterCount case final total? when total > 0) {
-      detail = '${(number / total * 100).round().clamp(1, 100)}% of the book';
+      done = number / total;
+      detail = '${(done * 100).round().clamp(1, 100)}% of the book';
     } else {
       detail = null;
     }
 
-    return LayoutBuilder(builder: (_, box) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Semantics(
-            button: true,
-            label: 'Open book',
-            child: GestureDetector(
-              onTap: () => widget.onOpen(novel),
-              child: BookCover(
-                  slug: novel.slug,
-                  title: novel.title,
-                  width: (box.maxWidth * 0.44).clamp(110, 180)),
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(novel.title,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: LumenText.book),
-                const SizedBox(height: 8),
-                Text(
-                  [
-                    ChapterName.parse(info?.chapterTitle ?? '', number).short,
-                    ?detail,
-                  ].join('\n'),
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 14, height: 1.45, color: LumenColors.muted),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  style: lumenPill(46),
-                  onPressed: () => _resume(isLoaded),
-                  icon: _starting && !isLoaded
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: LumenColors.base),
-                        )
-                      : Icon(
-                          isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 22),
-                  label: Text(isPlaying ? 'Pause' : 'Resume'),
-                ),
-                if (!isPlaying)
-                  RecapChip(
-                    novel: novel,
-                    resumeChapter: number,
-                    resumeParagraph: _paragraph,
-                    lumen: true,
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(LumenRadius.lg),
+          side: BorderSide(color: LumenColors.ink.withValues(alpha: 0.07)),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [lumenTint(accent, 0.27), lumenTint(accent, 0.15)],
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (_, box) {
+          return Row(
+            children: [
+              Semantics(
+                button: true,
+                label: 'Open book',
+                child: GestureDetector(
+                  onTap: () => widget.onOpen(novel),
+                  child: LumenCover(
+                    slug: novel.slug,
+                    title: novel.title,
+                    width: (box.maxWidth * 0.4).clamp(104, 170),
                   ),
-              ],
-            ),
-          ),
-        ],
-      );
-    });
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      novel.title,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: LumenText.book,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      [
+                        ChapterName.parse(
+                          info?.chapterTitle ?? '',
+                          number,
+                        ).short,
+                        ?detail,
+                      ].join('\n'),
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: LumenColors.text,
+                      ),
+                    ),
+                    if (done != null) ...[
+                      const SizedBox(height: 10),
+                      LumenBar(value: done, color: accent),
+                    ],
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      style: lumenPill(46, accent),
+                      onPressed: () => _resume(isLoaded),
+                      icon: _starting && !isLoaded
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: LumenColors.base,
+                              ),
+                            )
+                          : Icon(
+                              isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 22,
+                            ),
+                      label: Text(isPlaying ? 'Pause' : 'Resume'),
+                    ),
+                    if (!isPlaying)
+                      RecapChip(
+                        novel: novel,
+                        resumeChapter: number,
+                        resumeParagraph: _paragraph,
+                        lumen: true,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -305,11 +375,12 @@ class _Tile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = position;
     final total = novel.chapterCount ?? 0;
+    final done = p == null || total == 0 ? null : p.chapter / total;
     final where = p == null
         ? null
-        : total > 0
-            ? '${(p.chapter / total * 100).round().clamp(1, 100)}%'
-            : 'Started';
+        : done != null
+        ? '${(done * 100).round().clamp(1, 100)}%'
+        : 'Started';
     return Semantics(
       button: true,
       selected: selecting ? selected : null,
@@ -327,26 +398,50 @@ class _Tile extends ConsumerWidget {
                 Opacity(
                   opacity: selecting && !selected ? 0.45 : 1,
                   child: BookCover(
-                      slug: novel.slug, title: novel.title, width: width),
+                    slug: novel.slug,
+                    title: novel.title,
+                    width: width,
+                    radius: 12,
+                  ),
                 ),
                 if (selected)
                   const Positioned(
                     right: 6,
                     top: 6,
-                    child: Icon(Icons.check_circle_rounded,
-                        color: LumenColors.ink, size: 24),
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      color: LumenColors.ink,
+                      size: 24,
+                    ),
                   ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(novel.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 13, height: 1.35, color: LumenColors.ink)),
+            Text(
+              novel.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.35,
+                color: LumenColors.ink,
+              ),
+            ),
             if (where != null)
-              Text(where,
-                  style: LumenText.small.copyWith(height: 1.35)),
+              Row(
+                children: [
+                  if (done != null) ...[
+                    Expanded(
+                      child: LumenBar(
+                        value: done,
+                        color: ref.watch(accentForSlugProvider(novel.slug)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(where, style: LumenText.small.copyWith(height: 1.35)),
+                ],
+              ),
           ],
         ),
       ),

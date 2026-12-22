@@ -200,18 +200,35 @@ class _AskTabState extends ConsumerState<_AskTab>
       children: [
         Expanded(
           child: turns.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: AppSpace.xxl),
-                    child: Text(
-                      'Ask about anything you\'ve heard so far.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: AppText.serifFamily,
-                        fontFamilyFallback: AppText.serifFallback,
-                        fontSize: 20,
-                        height: 1.4,
-                      ),
+              ? Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpace.xxl),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent.withValues(alpha: 0.16),
+                          ),
+                          child: Icon(Icons.auto_awesome_rounded,
+                              size: 28, color: accent),
+                        ),
+                        const SizedBox(height: AppSpace.xl),
+                        Text(
+                          spoilers
+                              ? 'Ask about anything in the book.'
+                              : 'Ask about anything you\'ve heard so far.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: AppText.serifFamily,
+                            fontFamilyFallback: AppText.serifFallback,
+                            fontSize: 20,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 )
@@ -286,46 +303,24 @@ class _AskTabState extends ConsumerState<_AskTab>
                       padding: const EdgeInsets.all(5),
                       child: IconButton.filled(
                         tooltip: 'Ask',
+                        style: IconButton.styleFrom(backgroundColor: accent),
                         onPressed: busy ? null : () => _send(_draft.text),
                         icon: Icon(
                           Icons.arrow_upward_rounded,
                           size: 22,
-                          color: busy ? null : scheme.onPrimary,
+                          color: busy ? null : Colors.black,
                         ),
                       ),
                     ),
                   ),
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        spoilers
-                            ? 'Spoilers on: the whole book'
-                            : 'No spoilers: only what you\'ve heard',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: spoilers
-                              ? AppColors.error
-                              : AppColors.textMuted,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () =>
-                          ref
-                                  .read(
-                                    askSpoilersProvider(widget.slug).notifier,
-                                  )
-                                  .state =
-                              !spoilers,
-                      child: Text(
-                        spoilers ? 'Turn off' : 'Allow spoilers',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: AppSpace.xs),
+                _SpoilerSwitch(
+                  on: spoilers,
+                  accent: accent,
+                  onChanged: (v) => ref
+                      .read(askSpoilersProvider(widget.slug).notifier)
+                      .state = v,
                 ),
               ],
             ),
@@ -334,6 +329,68 @@ class _AskTabState extends ConsumerState<_AskTab>
       ],
     );
   }
+}
+
+/// Off: answers use only what has been heard. On: the whole book.
+class _SpoilerSwitch extends StatelessWidget {
+  const _SpoilerSwitch({
+    required this.on,
+    required this.accent,
+    required this.onChanged,
+  });
+  final bool on;
+  final Color accent;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => onChanged(!on),
+      child: Padding(
+        padding: const EdgeInsets.only(left: AppSpace.md),
+        child: Row(
+          children: [
+            Icon(
+              on ? Icons.visibility_rounded : Icons.visibility_off_outlined,
+              size: 20,
+              color: on ? accent : AppColors.textMuted,
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  text: 'Spoilers',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: on ? '  The whole book' : '  Only what you\'ve heard',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Switch(
+              value: on,
+              onChanged: onChanged,
+              trackOutlineColor:
+                  const WidgetStatePropertyAll(Colors.transparent),
+              activeTrackColor: accent,
+              activeThumbColor: Colors.black,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _TurnView extends StatelessWidget {
@@ -348,11 +405,21 @@ class _TurnView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            turn.question,
-            style: const TextStyle(fontSize: 15, color: AppColors.textMuted),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              margin: const EdgeInsets.only(left: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.16),
+                borderRadius: const BorderRadius.all(
+                  Radius.circular(20),
+                ).copyWith(bottomRight: const Radius.circular(6)),
+              ),
+              child: Text(turn.question, style: const TextStyle(fontSize: 15)),
+            ),
           ),
-          const SizedBox(height: AppSpace.sm),
+          const SizedBox(height: AppSpace.lg),
           if (turn.pending)
             const Text(
               'Thinking…',

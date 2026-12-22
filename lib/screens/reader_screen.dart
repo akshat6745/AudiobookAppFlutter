@@ -33,6 +33,7 @@ import '../theme/app_theme.dart';
 import '../widgets/bottom_player_height.dart';
 import '../widgets/global_mini_player.dart';
 import '../widgets/passages.dart';
+import '../widgets/scroll_to_list_item.dart';
 import '../services/load_error.dart';
 
 class ReaderScreen extends ConsumerStatefulWidget {
@@ -208,49 +209,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!_scroll.hasClients) return;
     _autoScrolling = true;
     try {
-      // A far-away paragraph isn't built yet, so there's nothing to scroll
-      // to. Estimate its offset from the nearest built paragraph (real
-      // position + average height for the gap), jump there, let the list
-      // build, and repeat; each pass lands closer until it exists, then
-      // centre it exactly. (Estimating from the very top drifts badly on
-      // long chapters, which is why recentering used to land elsewhere.)
-      for (var attempt = 0; attempt < 12; attempt++) {
-        final ctx = _itemKeys[index]?.currentContext;
-        if (ctx != null) {
-          // ignore: use_build_context_synchronously
-          await Scrollable.ensureVisible(
-            ctx,
-            duration: const Duration(milliseconds: 300),
-            alignment: 0.5,
-          );
-          return;
-        }
-        if (!_scroll.hasClients) return;
-        final position = _scroll.position;
-        final viewport = position.viewportDimension;
-        final avgH = _averageItemHeight();
-        double? anchorOffset;
-        var anchorIndex = 0;
-        var best = 1 << 30;
-        _itemKeys.forEach((i, k) {
-          final box = k.currentContext?.findRenderObject();
-          if (box is! RenderBox || !box.hasSize || !box.attached) return;
-          final d = (i - index).abs();
-          if (d >= best) return;
-          final vp = RenderAbstractViewport.maybeOf(box);
-          if (vp == null) return;
-          best = d;
-          anchorIndex = i;
-          anchorOffset = vp.getOffsetToReveal(box, 0).offset;
-        });
-        final est = (anchorOffset ?? 0) +
-            (index - (anchorOffset == null ? 0 : anchorIndex)) * avgH -
-            viewport / 2 +
-            avgH / 2;
-        _scroll.jumpTo(est.clamp(0.0, position.maxScrollExtent));
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted) return;
-      }
+      await scrollToListItem(_scroll, _itemKeys, index);
     } finally {
       _autoScrolling = false;
     }
@@ -262,18 +221,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   void _pruneItemKeys(int builtIndex) {
     if (_itemKeys.length <= _maxItemKeys) return;
     _itemKeys.removeWhere((i, _) => (i - builtIndex).abs() > _itemKeyWindow);
-  }
-
-  double _averageItemHeight() {
-    var total = 0.0, count = 0;
-    for (final k in _itemKeys.values) {
-      final box = k.currentContext?.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize && box.size.height > 0) {
-        total += box.size.height;
-        count++;
-      }
-    }
-    return count == 0 ? 100.0 : total / count;
   }
 
   bool _onUserScroll(ScrollStartNotification n) {
@@ -358,6 +305,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final lumen = ref.watch(lumenEnabledProvider);
     return Scaffold(
+      // The text runs under Lumen's bar, so it fills the screen when the bar
+      // fades.
+      extendBodyBehindAppBar: lumen,
       appBar: lumen
           ? _lumenBar(hasPlaying ? currentIndex : null,
               downloaded: downloaded, downloading: downloading)
@@ -433,7 +383,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         onPointerDown: (_) => _wake(),
         child: Stack(
         children: [
-          _buildBody(currentIndex, isThisChapter),
+          Builder(
+            builder: (context) => _buildBody(currentIndex, isThisChapter,
+                top: lumen ? MediaQuery.paddingOf(context).top : 0),
+          ),
+          // The clock stays readable over the text.
+          if (lumen)
+            _StatusBarFade(inset: MediaQuery.viewPaddingOf(context).top),
           if (lumen && hasPlaying && !_followMode)
             ValueListenableBuilder<double>(
               // Just above the dock, whatever its height.
@@ -546,19 +502,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
     return PreferredSize(
       preferredSize: bar.preferredSize,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _wake(),
-        child: ValueListenableBuilder<bool>(
-          valueListenable: lumenReaderQuiet,
-          child: bar,
-          builder: (_, quiet, child) => IgnorePointer(
-            ignoring: quiet,
-            child: AnimatedOpacity(
-              opacity: quiet ? 0 : 1,
-              duration: const Duration(milliseconds: 260),
-              child: child,
-            ),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: lumenReaderQuiet,
+        // Inside the IgnorePointer: while faded, the text below gets the
+        // touch and wakes the controls itself.
+        child: Listener(onPointerDown: (_) => _wake(), child: bar),
+        builder: (_, quiet, child) => IgnorePointer(
+          ignoring: quiet,
+          child: AnimatedOpacity(
+            opacity: quiet ? 0 : 1,
+            duration: const Duration(milliseconds: 260),
+            child: child,
           ),
         ),
       ),
@@ -601,7 +555,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     });
   }
 
-  Widget _buildBody(int? currentIndex, bool isThisChapter) {
+  Widget _buildBody(int? currentIndex, bool isThisChapter,
+      {required double top}) {
     if (_contentLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -676,9 +631,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           constraints: const BoxConstraints(maxWidth: 680),
           child: ListView.builder(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpace.sm,
-              AppSpace.lg,
+              top + AppSpace.lg,
               AppSpace.sm,
               140,
             ),
@@ -1071,6 +1026,33 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
 /// Which book and chapter this is, on a line of its own: beside the icons
 /// neither had room to be read.
+class _StatusBarFade extends StatelessWidget {
+  const _StatusBarFade({required this.inset});
+  final double inset;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: IgnorePointer(
+          child: Container(
+            height: inset + 12,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  LumenColors.base,
+                  LumenColors.base.withValues(alpha: 0.85),
+                  LumenColors.base.withValues(alpha: 0),
+                ],
+                stops: const [0, 0.6, 1],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
 class _ReaderTitleBar extends StatelessWidget implements PreferredSizeWidget {
   const _ReaderTitleBar({
     required this.title,

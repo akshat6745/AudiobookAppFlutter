@@ -12,8 +12,10 @@ class BookCover extends StatelessWidget {
     required this.slug,
     required this.title,
     required this.width,
+    this.radius = AppRadius.cover,
   });
 
+  final double radius;
   final String slug;
   final String title;
   final double width;
@@ -27,7 +29,7 @@ class BookCover extends StatelessWidget {
       image: true,
       label: 'Cover of $title',
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.cover),
+        borderRadius: BorderRadius.circular(radius),
         child: Stack(
           children: [
             CachedNetworkImage(
@@ -46,7 +48,7 @@ class BookCover extends StatelessWidget {
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppRadius.cover),
+                    borderRadius: BorderRadius.circular(radius),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.08),
                     ),
