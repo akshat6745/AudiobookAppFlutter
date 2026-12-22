@@ -96,7 +96,12 @@ class AudioCacheConfig {
   /// No audio received for this long: the request is cancelled as frozen.
   final Duration stallCancel;
 
+  /// Online voice: at most this many paragraphs ahead. The server limits
+  /// requests a minute, and in dialogue 8000 characters can be 100 of them.
+  final int maxParagraphsAhead;
+
   const AudioCacheConfig({
+    this.maxParagraphsAhead = 20,
     this.stallRestart = const Duration(seconds: 20),
     this.stallCancel = const Duration(seconds: 45),
     this.preloadCharacterThreshold = 8000,

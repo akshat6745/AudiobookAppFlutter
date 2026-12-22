@@ -841,6 +841,7 @@ class AudioCacheManager {
 
     for (var i = anchor + 1; i < paras.length; i++) {
       if (bufferedChars >= _preloadChars) break;
+      if (!_engine.isOnDevice && i - anchor > _config.maxParagraphsAhead) break;
 
       final key = _keyFor(i);
       final cached = _cache[key];

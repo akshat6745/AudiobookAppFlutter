@@ -1,5 +1,7 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart' show CancelToken, DioException;
 
 import '../tts_api.dart';
 import 'tts_engine.dart';
@@ -53,13 +55,41 @@ class RemoteTtsEngine extends TtsEngine {
     if (!await _hasConnectivity()) {
       throw const TtsOfflineException();
     }
-    final bytes = await _api.convertDualVoice(
-      text: text,
-      paragraphVoice: paragraphVoice,
-      dialogueVoice: dialogueVoice,
-      cancelToken: cancelToken,
-      onProgress: onProgress,
-    );
-    return TtsAudio(bytes, 'mp3');
+    for (var attempt = 1; ; attempt++) {
+      try {
+        final bytes = await _api.convertDualVoice(
+          text: text,
+          paragraphVoice: paragraphVoice,
+          dialogueVoice: dialogueVoice,
+          cancelToken: cancelToken,
+          onProgress: onProgress,
+        );
+        return TtsAudio(bytes, 'mp3');
+      } on DioException catch (e) {
+        if (e.response?.statusCode != 429 || attempt == 3) rethrow;
+        // The server's limit per minute, which says when it frees up.
+        final wait =
+            int.tryParse(e.response?.headers.value('retry-after') ?? '') ?? 5;
+        await _waitForTurn(wait.clamp(1, 60), cancelToken, onProgress);
+      }
+    }
+  }
+
+  /// Waits [seconds], reporting progress so the wait isn't taken for a frozen
+  /// request. Throws when the request is cancelled meanwhile.
+  Future<void> _waitForTurn(
+    int seconds,
+    CancelToken? cancelToken,
+    void Function()? onProgress,
+  ) async {
+    for (var i = 0; i < seconds; i++) {
+      await Future.any([
+        Future<void>.delayed(const Duration(seconds: 1)),
+        if (cancelToken != null) cancelToken.whenCancel,
+      ]);
+      final cancelled = cancelToken?.cancelError;
+      if (cancelled != null) throw cancelled;
+      onProgress?.call();
+    }
   }
 }

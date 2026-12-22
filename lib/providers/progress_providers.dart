@@ -296,6 +296,9 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
 
     final previous = _writeChain[slug] ?? Future.value();
     final next = previous.then((_) async {
+      // Signed out while this waited: requests now carry another account's
+      // token, or none.
+      if (!mounted) return;
       _inFlight.add(slug);
       try {
         final echoed = await _api.saveProgress(
@@ -344,20 +347,8 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     for (final t in _pendingTimers.values) {
       t.cancel();
     }
-    // Last-chance send so a sign-out / account switch doesn't drop the
-    // final position. Fire-and-forget: the notifier is going away.
-    for (final slug in _pending.keys.toList()) {
-      final pos = _pending[slug]!;
-      unawaited(_api
-          .saveProgress(
-            novelSlug: slug,
-            lastChapterRead: pos.chapter,
-            paragraphIndex: (_pendingSendsParagraph[slug] ?? true)
-                ? ReadingPosition.toBackend(pos.paragraph)
-                : null,
-          )
-          .then((_) {}, onError: (Object _) {}));
-    }
+    // Nothing is sent here: the session has already changed. Signing out
+    // flushes first (AuthNotifier.onSignOut).
     super.dispose();
   }
 }

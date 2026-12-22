@@ -132,10 +132,16 @@ class AskNotifier extends StateNotifier<List<AskTurn>> {
 
 /// "Allow spoilers" for a book's Ask: off until the listener turns it on.
 final askSpoilersProvider = StateProvider.family<bool, String>(
-  (ref, slug) => false,
+  (ref, slug) {
+    ref.watch(authProvider.select((s) => s.user)); // each account its own
+    return false;
+  },
 );
 
 final askProvider =
     StateNotifierProvider.family<AskNotifier, List<AskTurn>, String>(
-      (ref, slug) => AskNotifier(ref, slug),
+      (ref, slug) {
+        ref.watch(authProvider.select((s) => s.user)); // each account its own
+        return AskNotifier(ref, slug);
+      },
     );

@@ -896,7 +896,13 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     if (forcedLoading == true) return AudioProcessingState.loading;
     switch (s) {
       case ProcessingState.idle:
-        return AudioProcessingState.idle;
+        // The player is idle for a moment before each paragraph. Android's
+        // audio service shuts down when told "idle", and once the screen was
+        // closed with Back nothing else keeps it alive: only [stop] says so.
+        if (_currentIndex == null) return AudioProcessingState.idle;
+        return _wantsPlayback
+            ? AudioProcessingState.loading
+            : AudioProcessingState.ready;
       case ProcessingState.loading:
       case ProcessingState.buffering:
         return AudioProcessingState.loading;

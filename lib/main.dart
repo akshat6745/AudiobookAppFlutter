@@ -124,6 +124,16 @@ class _AudiobookAppState extends ConsumerState<AudiobookApp>
       await ref.read(authProvider.notifier).onUnauthorized();
       _router.go('/login');
     });
+    ref.read(authProvider.notifier).onSignOut = ({required bool save}) async {
+      final playback = ref.read(playbackCoordinatorProvider);
+      if (save) {
+        // Also sends the position. Offline: don't hold up signing out for it.
+        await playback
+            .pause()
+            .timeout(const Duration(seconds: 3), onTimeout: () {});
+      }
+      await playback.stop(save: false);
+    };
     // Eagerly create the coordinator so handler callbacks are wired.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(playbackCoordinatorProvider);

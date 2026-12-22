@@ -429,11 +429,11 @@ class PlaybackCoordinator {
   /// dismisses the notification (handled in [AudiobookHandler.stop]), and
   /// resets the UI-facing audio state so the mini-player and any
   /// paragraph highlights disappear.
-  Future<void> stop() async {
+  Future<void> stop({bool save = true}) async {
     _loadSeq++; // a chapter still loading must not start after this
     _recapResume = null;
     _ref.read(sleepTimerProvider.notifier).cancel();
-    await _ref.read(progressProvider.notifier).flush();
+    if (save) await _ref.read(progressProvider.notifier).flush();
     await _handler.stopFromCoordinator();
     _ref.read(audioStateProvider.notifier).reset();
     // Push an empty widget state so the home-screen widget shows nothing

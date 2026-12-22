@@ -43,6 +43,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final GoogleAuthService _google;
   final SessionStore _sessions;
 
+  /// Runs before the session is dropped, while requests still carry its
+  /// token: stops playback and, with `save`, sends the last position. Set by
+  /// the app widget. Without it the next account would inherit both.
+  Future<void> Function({required bool save})? onSignOut;
+
   /// Returns null on success, or a message safe to show. A rejected password
   /// and a server the phone cannot reach are different failures.
   Future<String?> login(String username, String password) async {
@@ -59,6 +64,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: false);
       final code = e.response?.statusCode;
       if (code == 400 || code == 401) return 'Invalid username or password';
+      if (code == 429) {
+        return 'Too many attempts. Please try again in a few minutes.';
+      }
       return "Couldn't reach the server. Check your connection.";
     } catch (_) {
       state = state.copyWith(isLoading: false);
@@ -148,7 +156,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Drop the session without the user asking — used when the backend rejects
   /// our token (expired, or the secret was rotated).
-  Future<void> onUnauthorized() => logout();
+  Future<void> onUnauthorized() => logout(save: false);
 
   /// Returns null on success, or a message safe to show.
   Future<String?> register(String username, String password) async {
@@ -166,7 +174,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> logout() async {
+  Future<void> logout({bool save = true}) async {
+    try {
+      await onSignOut?.call(save: save);
+    } catch (_) {
+      // Signing out must work whatever the player or network does.
+    }
     // Clear the Google session too, or the next sign-in silently reuses the
     // same account instead of letting the user pick one.
     await _google.signOut();
@@ -184,7 +197,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         state = state.copyWith(isLoading: false);
         return "Couldn't delete account";
       }
-      await logout();
+      await logout(save: false);
       return null;
     } on DioException catch (e) {
       state = state.copyWith(isLoading: false);
