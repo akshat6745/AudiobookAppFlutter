@@ -4,6 +4,12 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-22 — 1.2.1: break-test fixes
+- Sign-out: `AuthNotifier.onSignOut` (set in `main.dart`) saves the position, then stops playback, before the token goes. `ProgressNotifier` sends nothing once disposed. Ask and its spoiler switch are per account.
+- Back stopped the audio: `audio_service` stops its service when told `idle`, which the player is between paragraphs. `_mapProcessingState` says `idle` only after `stop()`.
+- Online voice: waits out a 429 (`Retry-After`), at most 20 paragraphs ahead (`maxParagraphsAhead`).
+- Known: after a stop the plugin keeps its notification and wake lock until the app is closed.
+
 ## 2026-12-22 — 1.2.0: caught up with the deployed server
 - `aiStatusProvider` (`/ai/status`: features, free questions left); `aiFeaturesProvider` derives from it. Refetched on app resume, pull-to-refresh and after each question.
 - Ask: free questions left, Pro card at 0 left, "Try again" after a failure, AI notice; a 500's text is never shown.
