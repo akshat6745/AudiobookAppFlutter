@@ -233,7 +233,12 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
 
   /// "chapter 4", or the title of a chapter without a number.
   String _resumeName(ReadingPosition pos) {
-    final name = ChapterName.of(_listenTarget(pos).$1);
+    final target = _listenTarget(pos).$1;
+    // The chapter may be on a page of the list that isn't loaded.
+    final name = ChapterName.of(
+      ref.watch(chapterInfoProvider((widget.novel.slug, target.chapterNumber))) ??
+          target,
+    );
     return name.number != null ? 'chapter ${name.number}' : name.short;
   }
 
