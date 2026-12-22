@@ -306,13 +306,13 @@ void main() {
       final ai = _FakeAi();
       await pump(tester, ai);
       expect(
-        find.text('Knows only what you\'ve heard. No spoilers.'),
+        find.text('No spoilers: only what you\'ve heard'),
         findsOneWidget,
       );
       await tester.tap(find.text('Allow spoilers'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Spoilers on: answers can reveal what happens later.'),
+        find.text('Spoilers on: the whole book'),
         findsOneWidget,
       );
       await tester.tap(find.text('What just happened?'));

@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../lumen/disintegrate.dart';
-import '../lumen/liquid_fill.dart';
+import '../lumen/chapter_names.dart';
+import '../lumen/removal_fade.dart';
 import '../lumen/lumen_settings.dart';
+import '../lumen/lumen_tokens.dart';
 import '../models/chapter.dart';
 import '../models/downloaded_chapter.dart';
 import '../models/novel.dart';
@@ -24,6 +25,7 @@ class DownloadsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final lumen = ref.watch(lumenEnabledProvider);
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -38,11 +40,15 @@ class DownloadsScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('AVAILABLE OFFLINE', style: AppText.overline),
-                const SizedBox(height: AppSpace.xs),
+                if (!lumen) ...[
+                  const Text('AVAILABLE OFFLINE', style: AppText.overline),
+                  const SizedBox(height: AppSpace.xs),
+                ],
                 Text(
                   'Downloads',
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  style: lumen
+                      ? LumenText.page
+                      : Theme.of(context).textTheme.headlineMedium,
                 ),
                 // Downloads hold the text; the voice needs its own model.
                 if (ref.watch(ttsModelPathsProvider).hasValue &&
@@ -85,7 +91,7 @@ class DownloadsScreen extends ConsumerWidget {
               Icon(
                 Icons.download_for_offline_outlined,
                 size: 40,
-                color: AppColors.primary,
+                color: AppColors.textMuted,
               ),
               SizedBox(height: AppSpace.lg),
               Text(
@@ -166,23 +172,6 @@ class _BookSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final novel = group.novel;
     final count = group.chapters.length;
-    final lumen = ref.watch(lumenEnabledProvider);
-    final done = group.chapters
-        .where((c) => c.status == DownloadStatusValue.completed)
-        .length;
-    final total = novel.chapterCount;
-    final flowing =
-        lumen &&
-        ref.watch(
-          downloadsProvider.select(
-            (s) => group.chapters.any(
-              (c) =>
-                  s.active.containsKey(c.downloadId) ||
-                  c.status == DownloadStatusValue.pending ||
-                  c.status == DownloadStatusValue.processing,
-            ),
-          ),
-        );
     final header = Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpace.md,
@@ -236,22 +225,13 @@ class _BookSection extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.lg),
       child: Material(
-        color: lumen
-            ? Colors.white.withValues(alpha: 0.04)
-            : AppColors.surfaceDark,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (lumen)
-              LiquidFill(
-                fill: total != null && total > 0 ? done / total : 1,
-                flowing: flowing,
-                child: header,
-              )
-            else
-              header,
+            header,
             const Divider(),
             for (final item in group.chapters)
               _ChapterRow(novel: novel, item: item),
@@ -286,7 +266,7 @@ class _BookSection extends ConsumerWidget {
     );
     if (ok != true) return;
     final notifier = ref.read(downloadsProvider.notifier);
-    await Disintegrate.dissolve(
+    await RemovalFade.out(
         group.chapters.map((c) => 'dl:${c.downloadId}'));
     for (final c in group.chapters) {
       await notifier.deleteDownload(c.downloadId);
@@ -311,16 +291,21 @@ class _ChapterRow extends ConsumerWidget {
     final hasGaps =
         ready && item.totalFiles > 0 && item.completedFiles < item.totalFiles;
     final title = (item.chapterTitle ?? '').trim();
+    final name = ChapterName.parse(title, item.chapterNumber);
 
-    return Disintegrate(
+    return RemovalFade(
       id: 'dl:${item.downloadId}',
       child: ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: AppSpace.lg, right: 0),
       title: Text(
-        title.isEmpty
-            ? 'Chapter ${item.chapterNumber}'
-            : 'Chapter ${item.chapterNumber} · $title',
+        ref.watch(lumenEnabledProvider)
+            ? name.name == name.short
+                ? name.short
+                : '${name.short} · ${name.title}'
+            : title.isEmpty
+                ? 'Chapter ${item.chapterNumber}'
+                : 'Chapter ${item.chapterNumber} · $title',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 14),
@@ -349,7 +334,7 @@ class _ChapterRow extends ConsumerWidget {
           if (item.status == DownloadStatusValue.error)
             IconButton(
               tooltip: 'Try again',
-              icon: const Icon(Icons.refresh, color: AppColors.accent),
+              icon: const Icon(Icons.refresh),
               onPressed: () => ref
                   .read(downloadsProvider.notifier)
                   .downloadAll([DownloadsNotifier.requestFor(item)]),
@@ -357,7 +342,7 @@ class _ChapterRow extends ConsumerWidget {
           if (hasGaps)
             IconButton(
               tooltip: 'Retry missing paragraphs',
-              icon: const Icon(Icons.refresh, color: AppColors.accent),
+              icon: const Icon(Icons.refresh),
               onPressed: () => _repairChapter(context, ref),
             ),
           IconButton(
@@ -365,7 +350,7 @@ class _ChapterRow extends ConsumerWidget {
             icon: const Icon(Icons.delete_outline, size: 20),
             onPressed: () async {
               final notifier = ref.read(downloadsProvider.notifier);
-              await Disintegrate.dissolve(['dl:${item.downloadId}']);
+              await RemovalFade.out(['dl:${item.downloadId}']);
               await notifier.deleteDownload(item.downloadId);
             },
           ),

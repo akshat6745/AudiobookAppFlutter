@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -12,7 +11,7 @@ import '../services/novel_api.dart';
 import '../services/storage.dart';
 import 'lumen_tokens.dart';
 
-/// The three colours a book lights the app with (§2 "book light").
+/// Colours picked from a book's cover; the app shows only [accent].
 class AuraColors {
   final Color dominant;
   final Color vibrant;
@@ -23,16 +22,14 @@ class AuraColors {
   static const fallback = AuraColors(
       LumenColors.auraAmber, LumenColors.auraEmber, LumenColors.auraViolet);
 
-  /// Factor the aura is multiplied by so ink text over it keeps ≥ 4.5:1.
-  /// The aura is dimmed, never the text.
-  double get safeIntensity {
-    final peak = math.max(dominant.computeLuminance(),
-        vibrant.computeLuminance());
-    // The aura shader peaks at ~0.42 × colour. Ink (#F4F1EA, L≈0.88) needs a
-    // background luminance ≤ 0.146 for 4.5:1: (0.88+0.05)/(L+0.05) ≥ 4.5.
-    const maxBg = 0.146;
-    final worst = peak * 0.42;
-    return worst <= maxBg ? 1.0 : maxBg / worst;
+  /// The one accent: the cover's own hue, softened so it sits quietly on
+  /// near-black and stays easy to read as text.
+  Color get accent {
+    final c = HSLColor.fromColor(dominant);
+    return c
+        .withSaturation(c.saturation.clamp(0.0, 0.42))
+        .withLightness(0.74)
+        .toColor();
   }
 
   List<int> toInts() => [dominant, vibrant, muted].map((c) => c.toARGB32()).toList();
@@ -41,12 +38,6 @@ class AuraColors {
     if (v == null || v.length != 3) return null;
     return AuraColors(Color(v[0] as int), Color(v[1] as int), Color(v[2] as int));
   }
-
-  static AuraColors lerp(AuraColors a, AuraColors b, double t) => AuraColors(
-        Color.lerp(a.dominant, b.dominant, t)!,
-        Color.lerp(a.vibrant, b.vibrant, t)!,
-        Color.lerp(a.muted, b.muted, t)!,
-      );
 
   @override
   bool operator ==(Object other) =>
@@ -179,16 +170,14 @@ final auraForSlugProvider =
   return ref.read(auraRepositoryProvider).forSlug(slug);
 });
 
-/// A book the UI is showing off (e.g. the front of the library orbit).
-/// Overrides the playing book while set.
-final focusedBookSlugProvider = StateProvider<String?>((_) => null);
-
-/// The aura lighting the app right now: the focused book, else the one
-/// playing, else the fallback.
-final currentAuraProvider = Provider<AuraColors>((ref) {
-  final slug = ref.watch(focusedBookSlugProvider) ??
-      ref.watch(audioStateProvider.select((s) => s.novel?.slug));
-  if (slug == null) return AuraColors.fallback;
-  return ref.watch(auraForSlugProvider(slug)).valueOrNull ??
-      AuraColors.fallback;
+/// The accent of the book that is playing (the fallback's when none is).
+final currentAccentProvider = Provider<Color>((ref) {
+  final slug = ref.watch(audioStateProvider.select((s) => s.novel?.slug));
+  return slug == null
+      ? AuraColors.fallback.accent
+      : ref.watch(accentForSlugProvider(slug));
 });
+
+final accentForSlugProvider = Provider.family<Color, String>((ref, slug) =>
+    (ref.watch(auraForSlugProvider(slug)).valueOrNull ?? AuraColors.fallback)
+        .accent);

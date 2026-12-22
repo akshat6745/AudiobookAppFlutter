@@ -1,5 +1,8 @@
 # Speaking Books — "Lumen" design plan (the 2100 look)
 
+> Superseded on 2026-12-22 by `design/CALM_DIRECTION.md`. The aura, orb, glass, tilt and
+> other effects below were removed from the app; kept for history.
+
 Goal: an app that feels like it was made decades from now, without becoming
 hard to read or listen with. Today's app uses "Lamplight" (warm, editorial,
 see `PRODUCT_AUDIT.md`). Lumen keeps its calm reading surface and changes

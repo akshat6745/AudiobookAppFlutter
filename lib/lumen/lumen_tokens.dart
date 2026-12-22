@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
-/// Lumen design tokens (docs/DESIGN_2100.md §2). Lamplight's [AppColors]
-/// still drive the Material theme; Lumen adds a black base, ink opacities,
-/// the aura fallback and the four motion springs.
-class LumenColors {
-  static const base = Color(0xFF000000);
-  static const ink = Color(0xFFF4F1EA);
-  static Color inkHigh = ink.withValues(alpha: 0.92);
-  static Color inkMid = ink.withValues(alpha: 0.64);
-  static Color inkLow = ink.withValues(alpha: 0.38);
+import '../theme/app_theme.dart';
 
-  /// Fallback aura when a book has no cover (Lamplight amber, ember, violet).
+/// Lumen design tokens (docs/design/CALM_DIRECTION.md): near-black, warm
+/// white, and one quiet colour from the cover of the book that is playing.
+class LumenColors {
+  static const base = Color(0xFF0C0C0E);
+
+  /// Mini player, sheets, fields: solid, never see-through.
+  static const raised = Color(0xFF17171A);
+  static const line = Color(0xFF242428);
+  static const ink = Color(0xFFF3F0EA);
+
+  /// Reading text that is neither being spoken nor stepped back.
+  static const text = Color(0xFFC4C1BB);
+  static const muted = Color(0xFF9D9A94);
+
+  /// Words still to be spoken.
+  static const dim = Color(0xFF85827D);
+
+  /// Covers without a usable colour (Lamplight amber, ember, violet).
   static const auraAmber = Color(0xFFE8B66B);
   static const auraEmber = Color(0xFFE09A6E);
   static const auraViolet = Color(0xFF3B2A5C);
@@ -19,9 +28,7 @@ class LumenColors {
 
 class LumenRadius {
   static const sm = 12.0;
-  static const md = 20.0;
-  static const lg = 32.0;
-  static const pill = 999.0;
+  static const md = 18.0;
 }
 
 /// The four springs. All motion goes through these; under "reduce motion"
@@ -64,20 +71,35 @@ class LumenMotion {
   }
 }
 
-/// Section labels: small caps, wide tracking.
 class LumenText {
-  static TextStyle label([Color? c]) => TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 2.2,
-        color: c ?? LumenColors.inkMid,
-      );
+  static const page = TextStyle(
+    fontSize: 28,
+    height: 1.2,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.5,
+    color: LumenColors.ink,
+  );
+  static const section = TextStyle(
+      fontSize: 16, fontWeight: FontWeight.w600, color: LumenColors.ink);
+  static const small = TextStyle(fontSize: 13, color: LumenColors.muted);
 
-  static const display = TextStyle(
-    fontSize: 34,
-    fontWeight: FontWeight.w300,
-    letterSpacing: -0.8,
-    height: 1.05,
+  /// Book titles and anything quoted from a book.
+  static const book = TextStyle(
+    fontFamily: AppText.serifFamily,
+    fontFamilyFallback: AppText.serifFallback,
+    fontSize: 23,
+    height: 1.18,
+    fontWeight: FontWeight.w500,
     color: LumenColors.ink,
   );
 }
+
+/// The one main action of a screen: a light pill.
+ButtonStyle lumenPill(double height) => FilledButton.styleFrom(
+      backgroundColor: LumenColors.ink,
+      foregroundColor: LumenColors.base,
+      minimumSize: Size(0, height),
+      padding: const EdgeInsets.fromLTRB(16, 0, 20, 0),
+      shape: const StadiumBorder(),
+      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    );

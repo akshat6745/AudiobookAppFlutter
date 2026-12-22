@@ -27,7 +27,6 @@ Future<void> showVoicePicker({
     context: context,
     isScrollControlled: true,
     showDragHandle: false,
-    backgroundColor: AppColors.surfaceDark,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -470,7 +469,8 @@ class _VoiceRow extends StatelessWidget {
             onPressed: onToggleFavorite,
           ),
           if (isCurrent)
-            const Icon(Icons.check_circle, color: AppColors.primary)
+            Icon(Icons.check_circle,
+                color: Theme.of(context).colorScheme.primary)
           else if (dragHandle)
             const Icon(Icons.drag_handle, color: AppColors.textMuted)
           else

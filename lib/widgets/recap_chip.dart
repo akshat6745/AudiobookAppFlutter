@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../lumen/glass.dart';
-import '../lumen/lumen_tokens.dart';
 import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../providers/ai_providers.dart';
@@ -13,7 +11,7 @@ import '../providers/playback_coordinator.dart';
 ///
 /// Renders nothing unless the last listen was over a day ago and the server
 /// has a recap (AI on, chapters analysed). Used by both looks: [lumen] picks
-/// a glass pill, otherwise a Material chip.
+/// a quiet text button, otherwise a Material chip.
 class RecapChip extends ConsumerWidget {
   const RecapChip({
     super.key,
@@ -61,23 +59,10 @@ class RecapChip extends ConsumerWidget {
 
     final Widget chip;
     if (lumen) {
-      chip = GestureDetector(
-        onTap: () => _play(ref, lines),
-        child: LumenGlass(
-          radius: LumenRadius.pill,
-          // No blur: this sits on screens that redraw every frame.
-          lite: true,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.history_rounded, size: 18, color: LumenColors.inkHigh),
-              const SizedBox(width: 8),
-              const Text(label,
-                  style: TextStyle(fontSize: 13, color: LumenColors.ink)),
-            ],
-          ),
-        ),
+      chip = TextButton(
+        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+        onPressed: () => _play(ref, lines),
+        child: const Text(label),
       );
     } else {
       chip = ActionChip(

@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../lumen/aura_palette.dart';
-import '../../lumen/soft_glow.dart';
+import '../../lumen/lumen_book_header.dart';
 import '../../lumen/lumen_settings.dart';
 
 import '../../models/novel.dart';
@@ -13,12 +12,13 @@ import '../book_cover.dart';
 /// Top of the book page: cover, title, author, overall progress, the one
 /// primary action (resume / start listening), and secondary actions.
 /// Scrolls with the chapter list so chapters keep the screen.
-class BookHeader extends StatefulWidget {
+class BookHeader extends ConsumerStatefulWidget {
   const BookHeader({
     super.key,
     required this.novel,
     required this.position,
     required this.resumeLabel,
+    required this.lumenAction,
     required this.onListen,
     required this.onDownloadNext,
     required this.downloadingNext,
@@ -30,16 +30,19 @@ class BookHeader extends StatefulWidget {
 
   /// e.g. "Chapter 12 · The Storm" — where Listen will start.
   final String resumeLabel;
+
+  /// The button's text in the Lumen look ("Resume chapter 4").
+  final String lumenAction;
   final VoidCallback onListen;
   final VoidCallback? onDownloadNext;
   final bool downloadingNext;
   final VoidCallback? onShowPassages;
 
   @override
-  State<BookHeader> createState() => _BookHeaderState();
+  ConsumerState<BookHeader> createState() => _BookHeaderState();
 }
 
-class _BookHeaderState extends State<BookHeader> {
+class _BookHeaderState extends ConsumerState<BookHeader> {
   bool _expanded = false;
 
   /// EPUB descriptions often carry markup; show plain text.
@@ -61,6 +64,17 @@ class _BookHeaderState extends State<BookHeader> {
         : null;
     final description = _plain(novel.description ?? '');
 
+    if (ref.watch(lumenEnabledProvider)) {
+      return LumenBookHeader(
+        novel: novel,
+        description: description,
+        action: widget.lumenAction,
+        onListen: widget.onListen,
+        onDownloadNext: widget.onDownloadNext,
+        downloadingNext: widget.downloadingNext,
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.md),
@@ -70,21 +84,7 @@ class _BookHeaderState extends State<BookHeader> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Consumer(builder: (context, ref, _) {
-                final cover =
-                    BookCover(slug: novel.slug, title: novel.title, width: 96);
-                if (!ref.watch(lumenEnabledProvider)) return cover;
-                // Lumen: the cover gives off its own light.
-                final aura =
-                    ref.watch(auraForSlugProvider(novel.slug)).valueOrNull ??
-                        AuraColors.fallback;
-                return SoftGlow(
-                  color: aura.dominant.withValues(alpha: 0.36),
-                  spread: 38,
-                  offset: const Offset(0, 14),
-                  child: cover,
-                );
-              }),
+              BookCover(slug: novel.slug, title: novel.title, width: 96),
               const SizedBox(width: AppSpace.lg),
               Expanded(
                 child: Column(

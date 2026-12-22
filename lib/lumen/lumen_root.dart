@@ -4,17 +4,13 @@ import 'package:go_router/go_router.dart';
 
 import '../providers/audio_providers.dart';
 import '../theme/app_theme.dart';
-import 'aura_field.dart';
-import 'hyperspace.dart';
-import 'liquid_reveal.dart';
 import 'lumen_dock.dart';
 import 'lumen_fx.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
-import 'playback_pulse.dart';
 
-/// Wraps the whole app when Lumen is on: black base, the aura field behind
-/// every screen, touch ripples, and the chapter-finished "bloom".
+/// Wraps the whole app when Lumen is on: the player and tabs above every
+/// screen, and a soft haptic when a chapter finishes.
 class LumenRoot extends ConsumerWidget {
   const LumenRoot({super.key, required this.child, this.router});
   final Widget child;
@@ -25,12 +21,6 @@ class LumenRoot extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(lumenEnabledProvider)) return child;
-    PlaybackPulse.fps = switch (lumenTierOf(context, ref)) {
-      LumenTier.full => 30,
-      LumenTier.lite => 15,
-      LumenTier.still => 0,
-    };
-
     // Chapter finished while narrating → bloom haptic + optional swell.
     ref.listen(audioStateProvider.select((s) => (s.novel?.slug, s.chapter?.chapterNumber)),
         (prev, next) {
@@ -45,49 +35,35 @@ class LumenRoot extends ConsumerWidget {
 
     return ColoredBox(
       color: LumenColors.base,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (e) {
-          LumenAuraField.ripple(e.position);
-          lumenPointer.value = e.position;
-        },
-        onPointerMove: (e) => lumenPointer.value = e.position,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Under a fully open player nothing shows: stop painting and
-            // animating the app (and the aura) until it starts closing.
-            ValueListenableBuilder<bool>(
-              valueListenable: lumenPlayerCovering,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [const LumenAuraField(), child],
-              ),
-              builder: (_, covered, app) => Offstage(
-                offstage: covered,
-                child: TickerMode(enabled: !covered, child: app!),
-              ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Under a fully open player nothing shows: stop painting and
+          // animating the app until it starts closing.
+          ValueListenableBuilder<bool>(
+            valueListenable: lumenPlayerCovering,
+            child: child,
+            builder: (_, covered, app) => Offstage(
+              offstage: covered,
+              child: TickerMode(enabled: !covered, child: app!),
             ),
-            if (router != null) LumenDockHost(router: router!),
-          ],
-        ),
+          ),
+          if (router != null) LumenDockHost(router: router!),
+        ],
       ),
     );
   }
 }
 
-/// Lumen variant of the Lamplight theme: screens become transparent so the
-/// aura shows through; sheets and dialogs become dark glass.
+/// Lumen variant of the Lamplight theme: solid near-black surfaces, warm
+/// white controls, no amber.
 ThemeData buildLumenTheme() {
   final base = buildTheme();
-  // Nearly solid: a sheet over the reader must never let text bleed through.
-  const glassFill = Color(0xF50B0B10);
+  const raised = LumenColors.raised;
   const ink = LumenColors.ink;
-  final rim = Colors.white.withValues(alpha: 0.12);
-  final soft = Colors.white.withValues(alpha: 0.06);
-  final lit = Colors.white.withValues(alpha: 0.14);
-  // Lumen's own palette: soft white light on dark glass. No Lamplight amber
-  // (the book's aura is the only colour in the app).
+  const rim = Color(0xFF34343A);
+  const soft = LumenColors.line;
+  const lit = Color(0xFF38383E);
   final scheme = base.colorScheme.copyWith(
     primary: ink,
     onPrimary: Colors.black,
@@ -98,9 +74,14 @@ ThemeData buildLumenTheme() {
     secondaryContainer: lit,
     onSecondaryContainer: ink,
     tertiary: ink,
-    surface: const Color(0xFF0B0B10),
+    surface: raised,
+    surfaceContainerLowest: LumenColors.base,
+    surfaceContainerLow: raised,
+    surfaceContainer: raised,
+    surfaceContainerHigh: soft,
+    surfaceContainerHighest: soft,
     onSurface: ink,
-    onSurfaceVariant: LumenColors.inkMid,
+    onSurfaceVariant: LumenColors.muted,
     outline: rim,
     outlineVariant: soft,
     surfaceTint: Colors.transparent,
@@ -113,7 +94,7 @@ ThemeData buildLumenTheme() {
         backgroundColor: WidgetStateProperty.resolveWith((s) =>
             s.contains(WidgetState.selected) ? lit : soft),
         foregroundColor: WidgetStateProperty.resolveWith((s) =>
-            s.contains(WidgetState.selected) ? ink : LumenColors.inkMid),
+            s.contains(WidgetState.selected) ? ink : LumenColors.muted),
         iconColor: const WidgetStatePropertyAll(ink),
       ),
     ),
@@ -138,7 +119,7 @@ ThemeData buildLumenTheme() {
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) =>
-          s.contains(WidgetState.selected) ? Colors.black : LumenColors.inkMid),
+          s.contains(WidgetState.selected) ? Colors.black : LumenColors.muted),
       trackColor: WidgetStateProperty.resolveWith((s) =>
           s.contains(WidgetState.selected)
               ? ink.withValues(alpha: 0.9)
@@ -154,35 +135,43 @@ ThemeData buildLumenTheme() {
       color: ink,
       linearTrackColor: rim,
     ),
-    scaffoldBackgroundColor: Colors.transparent,
-    canvasColor: Colors.transparent,
-    appBarTheme: base.appBarTheme.copyWith(backgroundColor: Colors.transparent),
+    scaffoldBackgroundColor: LumenColors.base,
+    canvasColor: LumenColors.base,
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: LumenColors.base,
+      actionsIconTheme: const IconThemeData(color: ink),
+    ),
+    dividerTheme: base.dividerTheme.copyWith(color: soft),
+    snackBarTheme: base.snackBarTheme.copyWith(backgroundColor: lit),
+    tabBarTheme: const TabBarThemeData(
+      indicatorColor: ink,
+      labelColor: ink,
+      unselectedLabelColor: LumenColors.muted,
+      dividerColor: soft,
+    ),
     cardTheme: base.cardTheme.copyWith(
-      color: Colors.white.withValues(alpha: 0.05),
+      color: raised,
       shape: RoundedSuperellipseBorder(
         borderRadius: BorderRadius.circular(LumenRadius.md),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
       ),
     ),
     bottomSheetTheme: base.bottomSheetTheme.copyWith(
-      backgroundColor: glassFill,
-      modalBackgroundColor: glassFill,
+      backgroundColor: raised,
+      modalBackgroundColor: raised,
       surfaceTintColor: Colors.transparent,
-      dragHandleColor: Colors.white24,
-      // Glass edge: a hairline of light along the top.
-      shape: RoundedSuperellipseBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        side: BorderSide(color: rim),
+      dragHandleColor: rim,
+      shape: const RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
     ),
-    dialogTheme: base.dialogTheme.copyWith(backgroundColor: glassFill),
-    popupMenuTheme: const PopupMenuThemeData(color: glassFill),
+    dialogTheme: base.dialogTheme.copyWith(backgroundColor: raised),
+    popupMenuTheme: const PopupMenuThemeData(color: soft),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(
-      fillColor: Colors.white.withValues(alpha: 0.06),
+      fillColor: raised,
     ),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      // Hyperspace tunnel: pages fly in from depth (fades on Still).
-      TargetPlatform.android: HyperspacePageTransitionsBuilder(),
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(
+          backgroundColor: LumenColors.base),
       // iOS keeps its edge swipe-back.
       TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     }),

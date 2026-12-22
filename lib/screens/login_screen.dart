@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../widgets/form_error.dart';
-import '../lumen/login_intro.dart';
 import '../lumen/lumen_settings.dart';
 import '../providers/auth_providers.dart';
 import '../theme/app_theme.dart';
@@ -33,7 +32,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final form = _form();
     return Scaffold(
       body: Container(
-        // Lumen: no painted gradient; the aura is the light.
         decoration: lumen
             ? null
             : const BoxDecoration(
@@ -47,7 +45,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   end: Alignment.bottomCenter,
                 ),
               ),
-        child: lumen ? LumenLoginIntro(child: form) : form,
+        child: form,
       ),
     );
   }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,34 +6,40 @@ import '../providers/audio_providers.dart';
 import '../providers/playback_coordinator.dart';
 import '../providers/sleep_timer_provider.dart';
 import '../router.dart';
-import '../theme/app_theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/bottom_player_height.dart';
-import '../widgets/now_playing_modal.dart';
-import '../widgets/recap_chip.dart';
 import 'aura_palette.dart';
-import 'glass.dart';
+import 'chapter_names.dart';
+import 'listening_time.dart';
 import 'lumen_fx.dart';
+import 'lumen_player.dart';
 import 'lumen_settings.dart';
 import 'lumen_tokens.dart';
 import 'playback_pulse.dart';
-import 'soft_glow.dart';
-import 'voice_orb.dart';
-import 'word_light.dart';
 
 /// Where the dock navigates from: it sits above the router, so it uses the
 /// router and the root navigator directly instead of `context`.
 class LumenNav {
   static GoRouter? router;
   static const tabPaths = ['/novels', '/downloads', '/profile'];
-  static String get path =>
-      router?.routerDelegate.currentConfiguration.uri.path ?? '';
+
+  /// The page on top. Not the configuration's `uri`: that stays on the tab
+  /// when a book or the reader is pushed over it.
+  static String get path {
+    final stack = router?.routerDelegate.currentConfiguration;
+    return stack == null || stack.isEmpty ? '' : stack.last.matchedLocation;
+  }
+
   static void go(String p) => router?.go(p);
   static BuildContext? get navContext => rootNavigatorKey.currentContext;
 }
 
 /// True while the full player covers the whole screen.
 final lumenPlayerCovering = ValueNotifier(false);
+
+/// The reader sets this while someone just listens: the controls step aside
+/// and come back on touch.
+final lumenReaderQuiet = ValueNotifier(false);
 
 /// Counts sheets, dialogs and menus on the app navigator: the dock steps
 /// aside while one is open (it lives above the navigator, so it would
@@ -123,10 +127,9 @@ class _LumenDockHostState extends State<LumenDockHost> {
   }
 }
 
-/// The Dock (§3.2): one floating liquid-glass capsule replacing the tab bar
-/// and mini player. Idle: three glyphs. Playing: it widens to cover, title
-/// and a live orb, and the tabs fold into "⋯". Drag it up and it morphs, as
-/// one shape, into the full player (§4.4); it can stop anywhere mid-way.
+/// Bottom of every screen: a solid mini player while a book is loaded, and
+/// the tabs on the three main pages. Drag the mini player up and the full
+/// player rises with the finger; it can stop anywhere mid-way.
 class LumenDock extends ConsumerStatefulWidget {
   const LumenDock({super.key, this.tabs = false, this.path = ''});
 
@@ -154,11 +157,7 @@ class _LumenDockState extends ConsumerState<LumenDock>
   final _capsuleKey = GlobalKey();
   Rect _from = Rect.zero;
 
-  static const height = 64.0;
-  static const _tabRow = 46.0;
-
-  LumenTier _tier = LumenTier.full;
-  bool get _reduced => _tier == LumenTier.still;
+  bool _reduced = false;
 
   @override
   void initState() {
@@ -322,19 +321,14 @@ class _LumenDockState extends ConsumerState<LumenDock>
 
   @override
   Widget build(BuildContext context) {
-    // Pushed routes underneath the visible one keep their dock mounted;
-    // don't let those subscribe or paint (same rule as GlobalMiniPlayer).
     // A book is loaded (not just "a paragraph is active"): stays put between
     // paragraphs and chapters instead of collapsing and re-expanding.
     final playing = ref.watch(audioStateProvider.select((s) => s.novel != null));
     if (!playing && !widget.tabs) return const SizedBox.shrink();
-    _tier = lumenTierOf(context, ref);
-    final lite = _tier != LumenTier.full;
-    final aura = ref.watch(currentAuraProvider);
-    final twoTier = playing && widget.tabs;
+    _reduced = lumenReduced(context);
 
     final w = MediaQuery.sizeOf(context).width;
-    final capsule = AnimatedBuilder(
+    final mini = AnimatedBuilder(
       animation: Listenable.merge([_morph, _slide]),
       builder: (context, child) {
         final o = _slide.value;
@@ -348,44 +342,10 @@ class _LumenDockState extends ConsumerState<LumenDock>
           ),
         );
       },
-      child: AnimatedSize(
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeOutCubic,
-        child: SizedBox(
-          key: _capsuleKey,
-          height: twoTier ? height + _tabRow : height,
-          child: LumenGlass(
-            radius: twoTier ? 30 : height / 2,
-            tint: aura.dominant,
-            lite: lite,
-            // Bright covers scroll under the dock; without this its icons
-            // and title vanish on them.
-            scrim: 0.55,
-            // The dock is a fixed-height control: cap text growth here.
-            // The full player and every screen honour system text size.
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.3,
-              child: !playing
-                  ? _TabGlyphs(path: widget.path)
-                  : twoTier
-                      // Playing on a tab: the player on top, the tabs
-                      // underneath, so switching tabs is still one tap.
-                      ? Column(children: [
-                          SizedBox(
-                            height: height,
-                            child: _PlayingDockContent(onOpen: open),
-                          ),
-                          Container(
-                              height: 0.5,
-                              margin: const EdgeInsets.symmetric(horizontal: 18),
-                              color: Colors.white.withValues(alpha: 0.1)),
-                          Expanded(
-                              child: _TabGlyphs(path: widget.path, compact: true)),
-                        ])
-                      : _PlayingDockContent(onOpen: open),
-            ),
-          ),
-        ),
+      child: SizedBox(
+        key: _capsuleKey,
+        height: MediaQuery.textScalerOf(context).scale(1) > 1.15 ? 74 : 66,
+        child: _MiniPlayer(onOpen: open),
       ),
     );
 
@@ -395,116 +355,54 @@ class _LumenDockState extends ConsumerState<LumenDock>
       overlayChildBuilder: (_) => _MorphLayer(
         progress: _morph,
         from: _from,
-        lite: lite,
         onClose: close,
         onDragUpdate: _dragUpdate,
         onDragEnd: _dragEnd,
       ),
       // Publishes its height so bottom controls stay above it.
-      child: ReportBottomPlayerHeight(child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Semantics(
-            hint: playing ? 'Swipe sideways or down to stop playback' : null,
-            child: GestureDetector(
-              onVerticalDragUpdate: playing ? _dragUpdate : null,
-              onVerticalDragEnd: playing ? _dragEnd : null,
-              onHorizontalDragUpdate: playing ? _hDragUpdate : null,
-              onHorizontalDragEnd: playing ? _hDragEnd : null,
-              child: capsule,
+      child: ReportBottomPlayerHeight(
+        child: ValueListenableBuilder<bool>(
+          valueListenable: lumenReaderQuiet,
+          builder: (_, quiet, child) => IgnorePointer(
+            ignoring: quiet,
+            child: AnimatedOpacity(
+              opacity: quiet ? 0 : 1,
+              duration: const Duration(milliseconds: 260),
+              child: child,
             ),
           ),
-        ),
-      )),
-    );
-  }
-}
-
-class _TabGlyphs extends StatelessWidget {
-  const _TabGlyphs({required this.path, this.compact = false});
-  final String path;
-  final bool compact;
-
-  static const _tabs = [
-    ('/novels', Icons.auto_stories_outlined, Icons.auto_stories, 'Library'),
-    ('/downloads', Icons.download_outlined, Icons.download_rounded, 'Downloads'),
-    ('/profile', Icons.person_outline, Icons.person, 'You'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        for (final t in _tabs)
-          _Glyph(
-            icon: path.startsWith(t.$1) ? t.$3 : t.$2,
-            label: t.$4,
-            active: path.startsWith(t.$1),
-            compact: compact,
-            onTap: () => LumenNav.go(t.$1),
-          ),
-      ],
-    );
-  }
-}
-
-class _Glyph extends ConsumerWidget {
-  const _Glyph({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-    this.compact = false,
-  });
-  final IconData icon;
-  final String label;
-  final bool active;
-  final bool compact;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final aura = ref.watch(currentAuraProvider);
-    return Semantics(
-      selected: active,
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 28,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 22, vertical: compact ? 4 : 8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Glow drawn as a gradient, not a blurred shadow: the dock is
-              // on screen all the time and redraws with every pulse.
-              SoftGlow(
-                color: active
-                    ? aura.dominant.withValues(alpha: 0.55)
-                    : Colors.transparent,
-                spread: 9,
-                child: Icon(icon,
-                    size: 22,
-                    color: active ? LumenColors.ink : LumenColors.inkLow),
-              ),
-              const SizedBox(height: 3),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                width: active ? 4 : 0,
-                height: 4,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [
-                    Color.lerp(aura.dominant, Colors.white, 0.4)!,
-                    aura.dominant,
-                  ]),
+          // Solid, so nothing scrolls half-hidden behind the controls.
+          child: ColoredBox(
+            color: LumenColors.base,
+            child: SafeArea(
+              top: false,
+              // Fixed-height controls: cap text growth here. The full player
+              // and every screen honour system text size.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (playing)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                            12, 8, 12, widget.tabs ? 0 : 12),
+                        child: Semantics(
+                          hint: 'Swipe sideways or down to stop playback',
+                          child: GestureDetector(
+                            onVerticalDragUpdate: _dragUpdate,
+                            onVerticalDragEnd: _dragEnd,
+                            onHorizontalDragUpdate: _hDragUpdate,
+                            onHorizontalDragEnd: _hDragEnd,
+                            child: mini,
+                          ),
+                        ),
+                      ),
+                    if (widget.tabs) _Tabs(path: widget.path),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -512,8 +410,54 @@ class _Glyph extends ConsumerWidget {
   }
 }
 
-class _PlayingDockContent extends ConsumerWidget {
-  const _PlayingDockContent({required this.onOpen});
+/// Library, Downloads, You: words, not icons, on a solid bar.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.path});
+  final String path;
+
+  static const _tabs = [
+    ('/novels', 'Library'),
+    ('/downloads', 'Downloads'),
+    ('/profile', 'You'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 58,
+        child: Row(
+          children: [
+            for (final (route, label) in _tabs)
+              Expanded(
+                child: Semantics(
+                  selected: path.startsWith(route),
+                  button: true,
+                  child: InkResponse(
+                    onTap: () => LumenNav.go(route),
+                    radius: 44,
+                    child: Center(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: path.startsWith(route)
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: path.startsWith(route)
+                              ? LumenColors.ink
+                              : LumenColors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+}
+
+class _MiniPlayer extends ConsumerWidget {
+  const _MiniPlayer({required this.onOpen});
   final VoidCallback onOpen;
 
   @override
@@ -521,66 +465,104 @@ class _PlayingDockContent extends ConsumerWidget {
     final s = ref.watch(audioStateProvider);
     final steady = ref.watch(steadyNarratingProvider);
     final sleep = ref.watch(sleepTimerProvider.select((t) => t.isActive));
+    final accent = ref.watch(currentAccentProvider);
+    final timeline = ref.watch(chapterTimelineProvider);
     final novel = s.novel;
-    return Row(
-      children: [
-        const SizedBox(width: 14),
-        if (novel != null)
-          BookCover(slug: novel.slug, title: novel.title, width: 26),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Semantics(
-            button: true,
-            hint: 'Opens the player. Or drag the dock up.',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onOpen,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(novel?.title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: LumenColors.ink)),
-                  Text(
-                    '${sleep ? '☾ ' : ''}${nowPlayingLabel(s.chapter)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: LumenColors.inkMid),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Semantics(
-          button: true,
-          label: steady ? 'Pause' : 'Play',
-          excludeSemantics: true,
-          child: GestureDetector(
-            onTap: () {
-              if (ref.read(lumenSettingsProvider).haptics) LumenHaptics.land();
-              lumenToggle(ref);
-            },
-            child: Stack(
-              alignment: Alignment.center,
+    final chapter = s.chapter;
+    final done = timeline.fractionAt(s.currentIndex ?? 0);
+    final where = [
+      if (chapter != null) ChapterName.of(chapter).short,
+      if (s.content.isNotEmpty) timeline.leftLabel(done, s.playbackSpeed),
+    ].join(' · ');
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(18),
+      child: ColoredBox(
+        color: LumenColors.raised,
+        child: Stack(
+          children: [
+            Row(
               children: [
-                const OrbVisual(size: 52),
-                Icon(
-                  steady ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  size: 20,
-                  color: Colors.white.withValues(alpha: 0.85),
+                const SizedBox(width: 10),
+                if (novel != null)
+                  BookCover(slug: novel.slug, title: novel.title, width: 32),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    hint: 'Opens the player',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onOpen,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(novel?.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w600,
+                                  color: LumenColors.ink)),
+                          Row(
+                            children: [
+                              if (sleep)
+                                const Padding(
+                                  padding: EdgeInsets.only(right: 4),
+                                  child: Icon(Icons.bedtime_outlined,
+                                      size: 13,
+                                      color: LumenColors.muted,
+                                      semanticLabel: 'Sleep timer on'),
+                                ),
+                              Expanded(
+                                child: Text(where,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: LumenText.small),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
+                IconButton(
+                  tooltip: steady ? 'Pause' : 'Play',
+                  constraints:
+                      const BoxConstraints.tightFor(width: 48, height: 48),
+                  iconSize: 28,
+                  color: LumenColors.ink,
+                  onPressed: () {
+                    if (ref.read(lumenSettingsProvider).haptics) {
+                      LumenHaptics.land();
+                    }
+                    lumenToggle(ref);
+                  },
+                  icon: Icon(
+                      steady ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                ),
+                const SizedBox(width: 8),
               ],
             ),
-          ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  value: done,
+                  minHeight: 2,
+                  color: accent,
+                  backgroundColor: Colors.transparent,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 12),
-      ],
+      ),
     );
   }
 }
@@ -590,7 +572,6 @@ class _MorphLayer extends StatelessWidget {
   const _MorphLayer({
     required this.progress,
     required this.from,
-    required this.lite,
     required this.onClose,
     required this.onDragUpdate,
     required this.onDragEnd,
@@ -598,7 +579,6 @@ class _MorphLayer extends StatelessWidget {
 
   final AnimationController progress;
   final Rect from;
-  final bool lite;
   final VoidCallback onClose;
   final GestureDragUpdateCallback onDragUpdate;
   final GestureDragEndCallback onDragEnd;
@@ -610,8 +590,8 @@ class _MorphLayer extends StatelessWidget {
     // it (a transform), so opening and closing cost almost nothing.
     final player = RepaintBoundary(
       child: ColoredBox(
-        color: const Color(0xFF060608),
-        child: _FullPlayer(
+        color: LumenColors.base,
+        child: LumenPlayer(
           onClose: onClose,
           onDragUpdate: onDragUpdate,
           onDragEnd: onDragEnd,
@@ -662,332 +642,4 @@ class _MorphLayer extends StatelessWidget {
       },
     );
   }
-}
-
-/// Full player (§4.4): the spoken paragraph with word light, a huge orb with
-/// the chapter light trail, and glass chips. Buttons mirror every orb
-/// gesture.
-class _FullPlayer extends ConsumerWidget {
-  const _FullPlayer({
-    required this.onClose,
-    required this.onDragUpdate,
-    required this.onDragEnd,
-  });
-  final VoidCallback onClose;
-  final GestureDragUpdateCallback onDragUpdate;
-  final GestureDragEndCallback onDragEnd;
-
-  static const _speeds = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 0.75];
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(audioStateProvider);
-    final steady = ref.watch(steadyNarratingProvider);
-    final coord = ref.read(playbackCoordinatorProvider);
-    final aura = ref.watch(currentAuraProvider);
-    // The player sits on a solid background: blurring behind its chips
-    // would cost a backdrop pass per chip per frame for no visible change.
-    const lite = true;
-    final idx = s.currentIndex;
-    final text = idx != null && idx < s.content.length ? s.content[idx] : '';
-    final size = MediaQuery.sizeOf(context);
-    final orb = (size.width * 0.62).clamp(180.0, 300.0);
-
-    return Material(
-      type: MaterialType.transparency,
-      child: SafeArea(
-        child: Column(
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragUpdate: onDragUpdate,
-              onVerticalDragEnd: onDragEnd,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 6, bottom: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        IconButton(
-                          tooltip: 'Close player',
-                          onPressed: onClose,
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 30),
-                        ),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Text('NOW PLAYING', style: LumenText.label()),
-                              const SizedBox(height: 2),
-                              Text(
-                                s.novel?.title ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: LumenColors.ink),
-                              ),
-                              Text(
-                                nowPlayingLabel(s.chapter),
-                                style: TextStyle(
-                                    fontSize: 12, color: LumenColors.inkMid),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 48),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // The spoken paragraph, on a matte backing (text never sits on
-            // moving light).
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(LumenRadius.md),
-                ),
-                // Pulling down at the top of the text closes the player
-                // (the text box scrolls, so it would otherwise eat swipes).
-                child: _PullToClose(
-                  onDragUpdate: onDragUpdate,
-                  onDragEnd: onDragEnd,
-                  child: SingleChildScrollView(
-                    child: WordLightText(
-                      key: ValueKey('fp-${s.chapter?.chapterNumber}-$idx'),
-                      paragraphIndex: idx,
-                      text: text,
-                      style: const TextStyle(
-                        fontFamily: AppText.serifFamily,
-                        fontFamilyFallback: AppText.serifFallback,
-                        fontSize: 21,
-                        height: 1.55,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            VoiceOrb(size: orb, onSwipeDown: onClose),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: 'Previous paragraph',
-                  iconSize: 30,
-                  onPressed: coord.playPrevious,
-                  icon: const Icon(Icons.skip_previous_rounded),
-                ),
-                const SizedBox(width: 20),
-                IconButton.filled(
-                  tooltip: steady ? 'Pause' : 'Play',
-                  iconSize: 34,
-                  style: IconButton.styleFrom(
-                    backgroundColor: aura.dominant.withValues(alpha: 0.9),
-                    foregroundColor: Colors.black,
-                  ),
-                  onPressed: () => lumenToggle(ref),
-                  icon: Icon(steady
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded),
-                ),
-                const SizedBox(width: 20),
-                IconButton(
-                  tooltip: 'Next paragraph',
-                  iconSize: 30,
-                  onPressed: coord.playNext,
-                  icon: const Icon(Icons.skip_next_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-              child: Row(
-                children: [
-                  if (s.novel != null &&
-                      s.chapter != null &&
-                      s.chapter!.chapterNumber !=
-                          PlaybackCoordinator.recapChapterNumber)
-                    RecapChip(
-                      novel: s.novel!,
-                      resumeChapter: s.chapter!.chapterNumber,
-                      resumeParagraph: s.currentIndex ?? 0,
-                      lumen: true,
-                      trailingGap: 8,
-                    ),
-                  _Chip(
-                    lite: lite,
-                    icon: Icons.speed_rounded,
-                    label: '${s.playbackSpeed.toStringAsFixed(2)}×',
-                    tooltip: 'Speed (or pinch the orb)',
-                    onTap: () {
-                      final i = _speeds.indexWhere(
-                          (v) => (v - s.playbackSpeed).abs() < 0.01);
-                      coord.setSpeed(_speeds[(i + 1) % _speeds.length]);
-                    },
-                  ),
-                  // Only this chip follows the per-second countdown.
-                  Consumer(
-                    builder: (context, ref, _) => _Chip(
-                      lite: lite,
-                      icon: Icons.bedtime_outlined,
-                      label: sleepLabel(ref.watch(sleepTimerProvider)),
-                      tooltip: 'Sleep timer (or long-press the orb)',
-                      onTap: () => cycleSleepTimer(ref),
-                    ),
-                  ),
-                  _Chip(
-                    lite: lite,
-                    icon: Icons.record_voice_over_outlined,
-                    label: 'Voices & more',
-                    onTap: () {
-                      onClose();
-                      final nav = LumenNav.navContext;
-                      if (nav != null) {
-                        // After the app underneath is visible again.
-                        WidgetsBinding.instance.addPostFrameCallback(
-                            (_) => showVoicesSheet(nav));
-                      }
-                    },
-                  ),
-                  _Chip(
-                    lite: lite,
-                    icon: Icons.menu_book_outlined,
-                    label: 'Read along',
-                    onTap: () => _readAlong(context, ref),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _readAlong(BuildContext context, WidgetRef ref) {
-    final s = ref.read(audioStateProvider);
-    final novel = s.novel;
-    final chapter = s.chapter;
-    if (novel == null || chapter == null) return;
-    final args = ReaderArgs(
-        novel: novel, chapter: chapter, startParagraph: s.currentIndex);
-    final router = LumenNav.router;
-    if (router == null) return;
-    final onReader =
-        router.routerDelegate.currentConfiguration.uri.path == '/reader';
-    onClose();
-    // Let the morph start closing first, then navigate.
-    unawaited(Future.delayed(const Duration(milliseconds: 120), () {
-      onReader
-          ? router.pushReplacement('/reader', extra: args)
-          : router.push('/reader', extra: args);
-    }));
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.lite,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.tooltip,
-  });
-  final bool lite;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final String? tooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final chip = Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: GestureDetector(
-        onTap: onTap,
-        child: LumenGlass(
-          radius: LumenRadius.pill,
-          lite: lite,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 18, color: LumenColors.inkHigh),
-              const SizedBox(width: 8),
-              Text(label,
-                  style: const TextStyle(fontSize: 13, color: LumenColors.ink)),
-            ],
-          ),
-        ),
-      ),
-    );
-    return Semantics(
-      button: true,
-      child: tooltip == null ? chip : Tooltip(message: tooltip!, child: chip),
-    );
-  }
-}
-
-/// Forwards a downward pull past the top of a scroll view to the player's
-/// close drag.
-class _PullToClose extends StatefulWidget {
-  const _PullToClose(
-      {required this.child, required this.onDragUpdate, required this.onDragEnd});
-  final Widget child;
-  final GestureDragUpdateCallback onDragUpdate;
-  final GestureDragEndCallback onDragEnd;
-
-  @override
-  State<_PullToClose> createState() => _PullToCloseState();
-}
-
-class _PullToCloseState extends State<_PullToClose> {
-  bool _pulling = false;
-
-  bool _on(ScrollNotification n) {
-    if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0) {
-      _pulling = true;
-      widget.onDragUpdate(DragUpdateDetails(
-        globalPosition: n.dragDetails!.globalPosition,
-        delta: Offset(0, -n.overscroll),
-        primaryDelta: -n.overscroll,
-      ));
-    } else if (n is ScrollEndNotification && _pulling) {
-      _pulling = false;
-      final v = n.dragDetails?.velocity ?? Velocity.zero;
-      widget.onDragEnd(DragEndDetails(
-          velocity: v, primaryVelocity: v.pixelsPerSecond.dy));
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) => NotificationListener<ScrollNotification>(
-        onNotification: _on,
-        // Clamping physics reports overscroll (bouncing would swallow it).
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context)
-              .copyWith(physics: const ClampingScrollPhysics(), overscroll: false),
-          child: widget.child,
-        ),
-      );
 }

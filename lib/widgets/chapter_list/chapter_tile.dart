@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../lumen/fly_through.dart';
 import '../../lumen/lumen_chapter_tile.dart';
-import '../../lumen/press_tilt.dart';
 import '../../lumen/lumen_settings.dart';
 
 import '../../models/chapter.dart';
@@ -15,6 +13,7 @@ import '../../theme/app_theme.dart';
 class ChapterTile extends ConsumerWidget {
   const ChapterTile({
     super.key,
+    required this.slug,
     required this.chapter,
     required this.isLastRead,
     this.isRead = false,
@@ -24,6 +23,7 @@ class ChapterTile extends ConsumerWidget {
     required this.onDownload,
   });
 
+  final String slug;
   final Chapter chapter;
   final bool isLastRead;
   final bool isRead;
@@ -39,21 +39,16 @@ class ChapterTile extends ConsumerWidget {
     final downloading = download?.status == DownloadStatusValue.pending ||
         download?.status == DownloadStatusValue.processing;
     if (ref.watch(lumenEnabledProvider)) {
-      return FlyThrough(
-        enabled: lumenTierOf(context, ref) != LumenTier.still,
-        child: PressTilt(
-          maxAngle: 0.12,
-          child: LumenChapterTile(
-            chapter: chapter,
-            isLastRead: isLastRead,
-            isRead: isRead,
-            downloaded: downloaded,
-            downloading: downloading,
-            onOpen: onOpen,
-            onPlay: onPlay,
-            onDownload: onDownload,
-          ),
-        ),
+      return LumenChapterTile(
+        slug: slug,
+        chapter: chapter,
+        isLastRead: isLastRead,
+        isRead: isRead,
+        downloaded: downloaded,
+        downloading: downloading,
+        onOpen: onOpen,
+        onPlay: onPlay,
+        onDownload: onDownload,
       );
     }
 

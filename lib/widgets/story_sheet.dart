@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../lumen/aura_palette.dart';
+import '../lumen/lumen_settings.dart';
 import '../models/novel.dart';
 import '../providers/ai_providers.dart';
 import '../services/ai_api.dart';
@@ -14,14 +16,9 @@ Future<void> showStorySheet(BuildContext context, Novel novel) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.surfaceDark,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(AppRadius.sheet),
-      ),
-    ),
+    showDragHandle: false,
     builder: (_) => FractionallySizedBox(
-      heightFactor: 0.85,
+      heightFactor: 0.94,
       child: StorySheet(novel: novel),
     ),
   );
@@ -37,9 +34,17 @@ bool storyAvailable(WidgetRef ref, String slug) {
 /// Entry point: an app-bar icon ([chip] false) or a quick-action chip.
 /// Renders nothing until the server offers Ask or a cast exists.
 class StoryButton extends ConsumerWidget {
-  const StoryButton({super.key, required this.novel, this.chip = false});
+  const StoryButton({
+    super.key,
+    required this.novel,
+    this.chip = false,
+    this.onPressed,
+  });
 
   final Novel novel;
+
+  /// Instead of opening the sheet from here (the player has no Navigator).
+  final VoidCallback? onPressed;
   final bool chip;
 
   static const label = 'Ask & characters';
@@ -47,7 +52,7 @@ class StoryButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!storyAvailable(ref, novel.slug)) return const SizedBox.shrink();
-    void open() => showStorySheet(context, novel);
+    final open = onPressed ?? () => showStorySheet(context, novel);
     if (chip) {
       return ActionChip(
         avatar: const Icon(Icons.forum_outlined, size: 18),
@@ -57,11 +62,17 @@ class StoryButton extends ConsumerWidget {
     }
     return IconButton(
       tooltip: label,
+      color: onPressed == null ? null : Theme.of(context).colorScheme.onSurface,
       icon: const Icon(Icons.forum_outlined),
       onPressed: open,
     );
   }
 }
+
+/// The one accent of the sheet: the playing book's in Lumen, else amber.
+Color _accent(WidgetRef ref) => ref.watch(lumenEnabledProvider)
+    ? ref.watch(currentAccentProvider)
+    : AppColors.primary;
 
 class StorySheet extends ConsumerWidget {
   const StorySheet({super.key, required this.novel});
@@ -78,89 +89,58 @@ class StorySheet extends ConsumerWidget {
       if (cast != null) ('Characters', _CastTab(cast: cast)),
     ];
 
-    final header = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.xl,
-        AppSpace.md,
-        AppSpace.sm,
-        AppSpace.sm,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('THE STORY SO FAR', style: AppText.overline),
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  novel.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: AppText.serifFamily,
-                    fontFamilyFallback: AppText.serifFallback,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  askOn && ref.watch(askSpoilersProvider(novel.slug))
-                      ? 'Spoilers on: answers can reveal what happens later.'
-                      : 'Knows only what you\'ve heard. No spoilers.',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
+    final Widget title = tabs.length > 1
+        ? TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            dividerHeight: 0,
+            tabs: [for (final t in tabs) Tab(text: t.$1)],
+          )
+        : Padding(
+            padding: const EdgeInsets.only(left: AppSpace.md),
+            child: Text(
+              tabs.isEmpty ? novel.title : tabs.single.$1,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
+          );
+    final sheet = Column(
+      children: [
+        // One row, so the answers keep the screen.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.md, AppSpace.md, AppSpace.md, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(alignment: Alignment.centerLeft, child: title),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Icons.close_rounded),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-    );
-
-    if (tabs.isEmpty) {
-      return Column(
-        children: [
-          header,
-          const Expanded(
-            child: Center(
+        ),
+        Expanded(
+          child: switch (tabs.length) {
+            0 => const Center(
               child: Text(
                 'Nothing here yet.',
                 style: TextStyle(color: AppColors.textMuted),
               ),
             ),
-          ),
-        ],
-      );
-    }
-    if (tabs.length == 1) {
-      return Column(
-        children: [
-          header,
-          const Divider(height: 1),
-          Expanded(child: tabs.single.$2),
-        ],
-      );
-    }
-    return DefaultTabController(
-      length: tabs.length,
-      child: Column(
-        children: [
-          header,
-          TabBar(tabs: [for (final t in tabs) Tab(text: t.$1)]),
-          Expanded(child: TabBarView(children: [for (final t in tabs) t.$2])),
-        ],
-      ),
+            1 => tabs.single.$2,
+            _ => TabBarView(children: [for (final t in tabs) t.$2]),
+          },
+        ),
+      ],
     );
+    return tabs.length > 1
+        ? DefaultTabController(length: tabs.length, child: sheet)
+        : sheet;
   }
 }
 
@@ -197,104 +177,155 @@ class _AskTabState extends ConsumerState<_AskTab>
     if (q.trim().isEmpty) return;
     _draft.clear();
     ref.read(askProvider(widget.slug).notifier).send(q);
+    // The list runs from the bottom: 0 is the latest answer.
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final scheme = Theme.of(context).colorScheme;
     final turns = ref.watch(askProvider(widget.slug));
     final busy = turns.isNotEmpty && turns.last.pending;
     final spoilers = ref.watch(askSpoilersProvider(widget.slug));
-    ref.listen(askProvider(widget.slug), (_, _) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) {
-          _scroll.animateTo(
-            _scroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    });
+    final accent = _accent(ref);
 
     return Column(
       children: [
-        SwitchListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-          title: const Text('Allow spoilers'),
-          subtitle: const Text(
-            'Answer from the whole book, including what happens later',
-            style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-          ),
-          activeThumbColor: AppColors.error,
-          value: spoilers,
-          onChanged: (v) =>
-              ref.read(askSpoilersProvider(widget.slug).notifier).state = v,
-        ),
-        const Divider(height: 1),
         Expanded(
-          child: ListView(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.lg,
-              AppSpace.xl,
-              AppSpace.lg,
-            ),
-            children: [
-              if (turns.isEmpty)
-                Wrap(
-                  spacing: AppSpace.sm,
-                  runSpacing: AppSpace.sm,
-                  children: [
-                    for (final s in _suggestions)
-                      ActionChip(label: Text(s), onPressed: () => _send(s)),
-                  ],
+          child: turns.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: AppSpace.xxl),
+                    child: Text(
+                      'Ask about anything you\'ve heard so far.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppText.serifFamily,
+                        fontFamilyFallback: AppText.serifFallback,
+                        fontSize: 20,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                )
+              // From the bottom up, so it opens at the latest answer.
+              : Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpace.xl,
+                      AppSpace.lg,
+                      AppSpace.xl,
+                      0,
+                    ),
+                    itemCount: turns.length,
+                    itemBuilder: (_, i) => _TurnView(
+                      turn: turns[turns.length - 1 - i],
+                      accent: accent,
+                    ),
+                  ),
                 ),
-              for (final t in turns) _TurnView(turn: t),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+          child: Row(
+            children: [
+              for (final s in _suggestions)
+                Padding(
+                  padding: const EdgeInsets.only(right: AppSpace.sm),
+                  child: ActionChip(
+                    label: Text(s),
+                    side: BorderSide.none,
+                    shape: const StadiumBorder(),
+                    backgroundColor: scheme.surfaceContainerHigh,
+                    onPressed: busy ? null : () => _send(s),
+                  ),
+                ),
             ],
           ),
         ),
-        const Divider(height: 1),
         SafeArea(
           top: false,
           child: Padding(
             padding: EdgeInsets.fromLTRB(
               AppSpace.lg,
               AppSpace.sm,
-              AppSpace.sm,
-              AppSpace.sm + MediaQuery.viewInsetsOf(context).bottom,
+              AppSpace.lg,
+              AppSpace.xs + MediaQuery.viewInsetsOf(context).bottom,
             ),
-            child: Row(
+            child: Column(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _draft,
-                    maxLength: 300,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: busy ? null : _send,
-                    decoration: const InputDecoration(
-                      hintText:
-                          'Ask about a character, a place, what happened…',
-                      counterText: '',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(AppRadius.sheet),
+                TextField(
+                  controller: _draft,
+                  maxLength: 300,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: busy ? null : _send,
+                  decoration: InputDecoration(
+                    hintText: 'Ask the book',
+                    counterText: '',
+                    fillColor: scheme.surfaceContainerHigh,
+                    border: const OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(27)),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
+                    suffixIcon: Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: IconButton.filled(
+                        tooltip: 'Ask',
+                        onPressed: busy ? null : () => _send(_draft.text),
+                        icon: Icon(
+                          Icons.arrow_upward_rounded,
+                          size: 22,
+                          color: busy ? null : scheme.onPrimary,
                         ),
-                      ),
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: AppSpace.lg,
-                        vertical: AppSpace.md,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpace.sm),
-                FilledButton(
-                  onPressed: busy ? null : () => _send(_draft.text),
-                  child: const Text('Ask'),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        spoilers
+                            ? 'Spoilers on: the whole book'
+                            : 'No spoilers: only what you\'ve heard',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: spoilers
+                              ? AppColors.error
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          ref
+                                  .read(
+                                    askSpoilersProvider(widget.slug).notifier,
+                                  )
+                                  .state =
+                              !spoilers,
+                      child: Text(
+                        spoilers ? 'Turn off' : 'Allow spoilers',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -306,38 +337,20 @@ class _AskTabState extends ConsumerState<_AskTab>
 }
 
 class _TurnView extends StatelessWidget {
-  const _TurnView({required this.turn});
+  const _TurnView({required this.turn, required this.accent});
   final AskTurn turn;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.lg),
+      padding: const EdgeInsets.only(bottom: 26),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              margin: const EdgeInsets.only(left: AppSpace.xxl),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.md,
-                vertical: AppSpace.sm,
-              ),
-              decoration: const BoxDecoration(
-                color: AppColors.cardDark,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(AppRadius.card),
-                  topRight: Radius.circular(AppRadius.card),
-                  bottomLeft: Radius.circular(AppRadius.card),
-                  bottomRight: Radius.circular(4),
-                ),
-              ),
-              child: Text(
-                turn.question,
-                style: const TextStyle(color: AppColors.textDark),
-              ),
-            ),
+          Text(
+            turn.question,
+            style: const TextStyle(fontSize: 15, color: AppColors.textMuted),
           ),
           const SizedBox(height: AppSpace.sm),
           if (turn.pending)
@@ -348,22 +361,21 @@ class _TurnView extends StatelessWidget {
           if (turn.error != null)
             Text(turn.error!, style: const TextStyle(color: AppColors.error)),
           if (turn.answer != null) ...[
-            Text(
+            SelectableText(
               turn.answer!,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: AppText.serifFamily,
                 fontFamilyFallback: AppText.serifFallback,
-                fontSize: 16,
-                height: 1.5,
-                color: AppColors.textDark.withValues(alpha: 0.92),
+                fontSize: 18,
+                height: 1.55,
               ),
             ),
-            const SizedBox(height: AppSpace.xs),
+            const SizedBox(height: 10),
             Text(
               turn.spoilers ? 'Spoilers · ${turn.sourceNote}' : turn.sourceNote,
               style: TextStyle(
-                fontSize: 11,
-                color: turn.spoilers ? AppColors.error : AppColors.textMuted,
+                fontSize: 13,
+                color: turn.spoilers ? AppColors.error : accent,
               ),
             ),
           ],
@@ -516,7 +528,7 @@ class _CastTile extends StatelessWidget {
               'First met in ${c.firstChapterLabel}',
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.primary.withValues(alpha: 0.85),
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
           ),

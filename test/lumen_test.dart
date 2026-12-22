@@ -2,6 +2,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audiobook_app/lumen/aura_palette.dart';
+import 'package:audiobook_app/lumen/chapter_names.dart';
+import 'package:audiobook_app/lumen/listening_time.dart';
+import 'package:audiobook_app/lumen/lumen_tokens.dart';
 import 'package:audiobook_app/lumen/loudness_envelope.dart';
 import 'package:audiobook_app/lumen/lumen_settings.dart';
 import 'package:audiobook_app/lumen/word_light.dart';
@@ -65,28 +68,66 @@ Uint8List _wav(List<double> samples, {int rate = 1000}) {
 }
 
 void main() {
-  group('tier', () {
-    test('system reduce motion always wins', () {
-      expect(
-          resolveTier(
-              choice: LumenTierChoice.full, reduceMotion: true, slowFrames: false),
-          LumenTier.still);
+  group('chapter names', () {
+    String both(String raw, [int app = 6]) {
+      final n = ChapterName.parse(raw, app);
+      return '${n.short} | ${n.name}';
+    }
+
+    test("use the book's own number, not the app's", () {
+      expect(both("CHAPTER IV JONATHAN HARKER’S JOURNAL—continued"),
+          'Chapter 4 | JONATHAN HARKER’S JOURNAL—continued'.replaceFirst(
+              'JONATHAN HARKER’S JOURNAL', 'Jonathan Harker’s Journal'));
+      expect(both('CHAPTER I. Down the Rabbit-Hole', 2),
+          'Chapter 1 | Down the Rabbit-Hole');
+      expect(both('Chapter 1. Marseilles—The Arrival', 3),
+          'Chapter 1 | Marseilles—The Arrival');
+      expect(both('CHAPTER XIX', 21), 'Chapter 19 | Chapter 19');
+      expect(both('II. THE RED-HEADED LEAGUE'),
+          'Chapter 2 | The Red-Headed League');
+      expect(both('12', 14), 'Chapter 12 | Chapter 12');
+      expect(both('I hope Mr. Bingley will like it. CHAPTER II.', 3),
+          'Chapter 2 | Chapter 2');
     });
-    test('auto drops to lite on slow frames', () {
-      expect(
-          resolveTier(
-              choice: LumenTierChoice.auto, reduceMotion: false, slowFrames: false),
-          LumenTier.full);
-      expect(
-          resolveTier(
-              choice: LumenTierChoice.auto, reduceMotion: false, slowFrames: true),
-          LumenTier.lite);
+
+    test('chapters without a number keep their title', () {
+      expect(both('Prologue', 3), 'Prologue | Prologue');
+      expect(both('Letter 4'), 'Letter 4 | Letter 4');
+      expect(both('Chapter Civil War'), 'Chapter Civil War | Chapter Civil War');
+      expect(both('In the Garden'), 'In the Garden | In the Garden');
+      expect(both('', 6), 'Chapter 6 | Chapter 6');
+      expect(both('A TALE OF TWO CITIES', 1),
+          'A Tale of Two Cities | A Tale of Two Cities');
+      expect(both('बालकाण्ड, सर्ग १: नारदजी'),
+          'बालकाण्ड, सर्ग १: नारदजी | बालकाण्ड, सर्ग १: नारदजी');
     });
-    test('a manual choice sticks even with slow frames', () {
-      expect(
-          resolveTier(
-              choice: LumenTierChoice.full, reduceMotion: false, slowFrames: true),
-          LumenTier.full);
+  });
+
+  group('listening time', () {
+    test('labels', () {
+      expect(minutesLabel(0.2), '1 min');
+      expect(minutesLabel(14.4), '14 min');
+      expect(minutesLabel(60), '1 h');
+      expect(minutesLabel(65), '1 h 5 min');
+    });
+
+    test('a chapter maps paragraphs to a line by length, both ways', () {
+      final t = ChapterTimeline(['a' * 100, 'b' * 300, 'c' * 500]);
+      expect(t.fractionAt(1), closeTo(1 / 9, 1e-9));
+      expect(t.fractionAt(1, 0.5), closeTo(250 / 900, 1e-9));
+      expect(t.fractionAt(9), 0);
+      expect([0.0, 0.1, 0.12, 0.44, 0.45, 1.0].map(t.indexAt),
+          [0, 0, 1, 1, 2, 2]);
+      expect(t.leftLabel(0, 1), '1 min left');
+      final bars = t.bars(52);
+      expect(bars, hasLength(52));
+      expect(bars.every((h) => h >= 0.2 && h <= 1), isTrue);
+    });
+
+    test('an empty chapter is harmless', () {
+      final t = ChapterTimeline(const []);
+      expect(t.fractionAt(0), 0);
+      expect(t.bars(3), hasLength(3));
     });
   });
 
@@ -95,10 +136,15 @@ void main() {
     expect(d.enabled, isFalse);
     expect(d.sound, isFalse);
     final back = LumenSettings.fromJson(
-        d.copyWith(enabled: true, tier: LumenTierChoice.lite).toJson());
+        d.copyWith(enabled: true, haptics: false).toJson());
     expect(back.enabled, isTrue);
-    expect(back.tier, LumenTierChoice.lite);
-    expect(LumenSettings.fromJson({'tier': 'nonsense'}).tier, LumenTierChoice.auto);
+    expect(back.haptics, isFalse);
+    // Saved by an older version, with settings that are gone.
+    expect(
+        LumenSettings.fromJson(
+                {'enabled': true, 'tier': 'full', 'particleOrb': true})
+            .enabled,
+        isTrue);
   });
 
   group('loudness envelope', () {
@@ -181,14 +227,13 @@ void main() {
       expect(extractAura(fill([const Color(0xFFFFFFFF)], 50)), AuraColors.fallback);
     });
 
-    test('bright auras are dimmed so text keeps 4.5:1', () {
-      const bright = AuraColors(Color(0xFFFFFFA0), Color(0xFFFFFF80), Color(0xFF202020));
-      expect(bright.safeIntensity, lessThan(1));
-      final peak = bright.dominant.computeLuminance() * 0.42 * bright.safeIntensity;
-      const ink = Color(0xFFF4F1EA);
-      expect((ink.computeLuminance() + 0.05) / (peak + 0.05), greaterThanOrEqualTo(4.5));
-      const dark = AuraColors(Color(0xFF6A3A8A), Color(0xFF3A5A9A), Color(0xFF101018));
-      expect(dark.safeIntensity, 1);
+    test('the accent is readable as text on every surface', () {
+      for (final c in const [0xFF8A1010, 0xFF1020A0, 0xFF206020, 0xFFFFFFA0]) {
+        final a = AuraColors(Color(c), Color(c), Color(c)).accent;
+        final bg = LumenColors.raised.computeLuminance();
+        expect((a.computeLuminance() + 0.05) / (bg + 0.05),
+            greaterThanOrEqualTo(4.5));
+      }
     });
 
     test('round-trips through ints', () {

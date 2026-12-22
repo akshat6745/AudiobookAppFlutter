@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../lumen/disintegrate.dart';
+import '../lumen/removal_fade.dart';
 import '../lumen/lumen_fx.dart';
 import '../lumen/lumen_settings.dart';
 import '../models/chapter.dart';
@@ -71,7 +71,7 @@ Future<void> showParagraphActions(
                 saved != null
                     ? Icons.bookmark_remove_outlined
                     : Icons.bookmark_add_outlined,
-                color: AppColors.primary,
+                color: Theme.of(context).colorScheme.primary,
               ),
               title: Text(saved != null ? 'Remove saved passage' : 'Save passage'),
               onTap: () async {
@@ -374,7 +374,7 @@ Future<void> showSavedPassagesSheet(
                       );
                     }
                     final passage = list[i - 1];
-                    return Disintegrate(
+                    return RemovalFade(
                       id: 'passage:${passage.id}',
                       child: ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -392,8 +392,9 @@ Future<void> showSavedPassagesSheet(
                       subtitle: Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text('Chapter ${passage.chapterNumber}',
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.primary)),
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.primary)),
                       ),
                       trailing: IconButton(
                         tooltip: 'Remove',
@@ -402,9 +403,9 @@ Future<void> showSavedPassagesSheet(
                           final notifier =
                               ref.read(passagesProvider(novel.slug).notifier);
                           final id = 'passage:${passage.id}';
-                          await Disintegrate.dissolve([id]);
+                          await RemovalFade.out([id]);
                           await notifier.remove(passage.id).catchError((Object _) {
-                            Disintegrate.restore([id]);
+                            RemovalFade.restore([id]);
                           });
                         },
                       ),

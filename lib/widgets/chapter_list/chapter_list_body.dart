@@ -13,6 +13,7 @@ import '../../services/load_error.dart';
 class ChapterListBody extends StatelessWidget {
   const ChapterListBody({
     super.key,
+    required this.slug,
     required this.chapters,
     required this.isLoading,
     required this.error,
@@ -25,11 +26,16 @@ class ChapterListBody extends StatelessWidget {
     required this.onPlay,
     required this.onDownload,
     this.header,
+    this.bottomPadding = 8,
   });
+
+  /// Room for a player that covers the end of the list.
+  final double bottomPadding;
 
   /// Book header; scrolls with the list as its first item.
   final Widget? header;
 
+  final String slug;
   final List<Chapter> chapters;
   final bool isLoading;
   final Object? error;
@@ -83,12 +89,13 @@ class ChapterListBody extends StatelessWidget {
     final offset = header == null ? 0 : 1;
     return ListView.builder(
       controller: scrollController,
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: bottomPadding),
       itemCount: chapters.length + offset,
       itemBuilder: (_, rawIndex) {
         if (rawIndex < offset) return header!;
         final ch = chapters[rawIndex - offset];
         return ChapterTile(
+          slug: slug,
           chapter: ch,
           isLastRead: lastChapter == ch.chapterNumber,
           // Chapters before the one you're on count as read.

@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../lumen/lumen_chapter_tile.dart';
+import '../lumen/chapter_names.dart';
 import '../lumen/lumen_settings.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,6 +20,7 @@ import '../services/novel_api.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chapter_list/chapter_list_body.dart';
 import '../widgets/chapter_list/book_header.dart';
+import '../widgets/bottom_player_height.dart';
 import '../widgets/passages.dart';
 import '../widgets/chapter_list/jump_to_page_dialog.dart';
 import '../widgets/chapter_list/pagination_bar.dart';
@@ -216,6 +217,24 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
     );
   }
 
+  void _showPassages() => showSavedPassagesSheet(
+        context,
+        novel: widget.novel,
+        onOpen: (p) => _openReader(
+          _findChapter(p.chapterNumber) ??
+              Chapter(
+                  chapterNumber: p.chapterNumber,
+                  chapterTitle: 'Chapter ${p.chapterNumber}'),
+          startParagraph: p.readerIndex,
+        ),
+      );
+
+  /// "chapter 4", or the title of a chapter without a number.
+  String _resumeName(ReadingPosition pos) {
+    final name = ChapterName.of(_listenTarget(pos).$1);
+    return name.number != null ? 'chapter ${name.number}' : name.short;
+  }
+
   Future<void> _startDownload(Chapter chapter) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -403,32 +422,39 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
     final position = ref.watch(
       progressProvider.select((m) => m[widget.novel.slug]),
     );
-    final lastChapter = position?.chapter;
+    final lumen = ref.watch(lumenEnabledProvider);
     // Only `.items` is read in this build — `isLoading`/`active` changing
     // (e.g. a different chapter's download progressing) shouldn't rebuild
     // the whole list.
     final downloadItems = ref.watch(downloadsProvider.select((s) => s.items));
-
-    final chapters = _pageCache[_currentPage] ?? const <Chapter>[];
 
     return Scaffold(
       appBar: AppBar(
         // The header carries the title; keep the bar quiet.
         title: const SizedBox.shrink(),
         actions: [
-          IconButton(
-            tooltip: 'Refresh progress',
-            icon: const Icon(Icons.refresh),
-            onPressed: _onRefreshTapped,
-          ),
-          if (widget.novel.isOwner)
+          if (!lumen)
+            IconButton(
+              tooltip: 'Refresh progress',
+              icon: const Icon(Icons.refresh),
+              onPressed: _onRefreshTapped,
+            ),
+          if (lumen || widget.novel.isOwner)
             PopupMenuButton<String>(
               tooltip: 'More options',
               onSelected: (v) {
                 if (v == 'delete') _confirmAndDeleteNovel();
+                if (v == 'refresh') _onRefreshTapped();
+                if (v == 'passages') _showPassages();
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
+              itemBuilder: (_) => [
+                if (lumen) ...const [
+                  PopupMenuItem(
+                      value: 'passages', child: Text('Saved passages')),
+                  PopupMenuItem(
+                      value: 'refresh', child: Text('Refresh progress')),
+                ],
+                if (widget.novel.isOwner) const PopupMenuItem(
                   value: 'delete',
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -443,14 +469,29 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
             ),
         ],
       ),
-      body: Stack(
+      body: ValueListenableBuilder<double>(
+        // The page bar already sits above the player.
+        valueListenable: bottomPlayerHeight,
+        builder: (context, player, _) =>
+            _body(position, downloadItems,
+                bottomPadding: _totalPages > 1 || !lumen ? 8 : player + 8),
+      ),
+    );
+  }
+
+  Widget _body(ReadingPosition? position,
+      List<DownloadedChapter> downloadItems,
+      {required double bottomPadding}) {
+    final lastChapter = position?.chapter;
+    final chapters = _pageCache[_currentPage] ?? const <Chapter>[];
+    return Stack(
         children: [
-          if (ref.watch(lumenEnabledProvider))
-            LumenBookFocus(slug: widget.novel.slug),
           Column(
             children: [
               Expanded(
                 child: ChapterListBody(
+                  slug: widget.novel.slug,
+                  bottomPadding: bottomPadding,
                   chapters: chapters,
                   isLoading: _isLoading,
                   error: _error,
@@ -478,20 +519,13 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
                           : 'Chapter ${ch.chapterNumber} · $title';
                       return para > 0 ? '$base · paragraph $para' : base;
                     }(),
+                    lumenAction: position == null
+                        ? 'Start listening'
+                        : 'Resume ${_resumeName(position)}',
                     onListen: () => _listen(position),
                     onDownloadNext: () => _downloadNext(position),
                     downloadingNext: _downloadingNext,
-                    onShowPassages: () => showSavedPassagesSheet(
-                      context,
-                      novel: widget.novel,
-                      onOpen: (p) => _openReader(
-                        _findChapter(p.chapterNumber) ??
-                            Chapter(
-                                chapterNumber: p.chapterNumber,
-                                chapterTitle: 'Chapter ${p.chapterNumber}'),
-                        startParagraph: p.readerIndex,
-                      ),
-                    ),
+                    onShowPassages: _showPassages,
                   ),
                 ),
               ),
@@ -514,7 +548,6 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
             child: GlobalMiniPlayer(),
           ),
         ],
-      ),
-    );
+      );
   }
 }

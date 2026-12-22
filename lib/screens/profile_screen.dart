@@ -1,10 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../lumen/constellation.dart';
 import '../lumen/lumen_settings.dart';
+import '../lumen/lumen_tokens.dart';
 import '../providers/auth_providers.dart';
 import '../services/user_api.dart';
 import '../theme/app_theme.dart';
@@ -20,7 +19,6 @@ class ProfileScreen extends ConsumerWidget {
     final initial = user.isNotEmpty && user != '—'
         ? user[0].toUpperCase()
         : '?';
-    final lumen = ref.watch(lumenEnabledProvider);
 
     return SafeArea(
       child: ListView(
@@ -33,18 +31,16 @@ class ProfileScreen extends ConsumerWidget {
         children: [
           Row(
             children: [
-              if (lumen)
-                ConstellationAvatar(initial: initial)
-              else
-                CircleAvatar(
+              CircleAvatar(
                   radius: 28,
-                  backgroundColor: AppColors.primary.withValues(alpha: 0.16),
+                  backgroundColor:
+                      Theme.of(context).colorScheme.primary.withValues(alpha: 0.16),
                   child: Text(
                     initial,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.primary,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
                 ),
@@ -94,15 +90,17 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
-class _SectionHeader extends StatelessWidget {
+class _SectionHeader extends ConsumerWidget {
   const _SectionHeader(this.label);
   final String label;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.md),
-      child: Text(label.toUpperCase(), style: AppText.overline),
+      child: ref.watch(lumenEnabledProvider)
+          ? Text(label, style: LumenText.section)
+          : Text(label.toUpperCase(), style: AppText.overline),
     );
   }
 }
@@ -258,25 +256,13 @@ class _AppearanceSection extends ConsumerWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('Lumen look (beta)'),
           subtitle: const Text(
-            'Light from your book, a voice orb and a '
-            'floating dock',
+            'Near-black and quiet, with one colour from the '
+            'cover of your book',
           ),
           value: st.enabled,
           onChanged: (v) => n.update(st.copyWith(enabled: v)),
         ),
         if (st.enabled) ...[
-          const SizedBox(height: AppSpace.sm),
-          SegmentedButton<LumenTierChoice>(
-            expandedInsets: EdgeInsets.zero,
-            segments: const [
-              ButtonSegment(value: LumenTierChoice.auto, label: Text('Auto')),
-              ButtonSegment(value: LumenTierChoice.full, label: Text('Full')),
-              ButtonSegment(value: LumenTierChoice.lite, label: Text('Lite')),
-              ButtonSegment(value: LumenTierChoice.still, label: Text('Still')),
-            ],
-            selected: {st.tier},
-            onSelectionChanged: (s) => n.update(st.copyWith(tier: s.first)),
-          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Haptics'),
@@ -289,27 +275,7 @@ class _AppearanceSection extends ConsumerWidget {
             value: st.sound,
             onChanged: (v) => n.update(st.copyWith(sound: v)),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Tilt parallax'),
-            value: st.tilt,
-            onChanged: (v) => n.update(st.copyWith(tilt: v)),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Particle orb'),
-            subtitle: const Text('Off: the glass orb'),
-            value: st.particleOrb,
-            onChanged: (v) => n.update(st.copyWith(particleOrb: v)),
-          ),
         ],
-        if (kDebugMode)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.science_outlined),
-            title: const Text('Lumen Lab'),
-            onTap: () => context.push('/lumen-lab'),
-          ),
       ],
     );
   }

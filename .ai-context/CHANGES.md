@@ -4,6 +4,12 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-22 — Calm redesign of Lumen
+- Lumen is now flat and near-black with one accent (`currentAccentProvider`, `accentForSlugProvider`). Lamplight unchanged. Design: `docs/design/CALM_DIRECTION.md`.
+- New in `lib/lumen/`: `chapter_names` (the book's own numbers), `listening_time`, `voice_line` (seek bar), `lumen_player`, `lumen_book_header`, `removal_fade`. `widgets/back_guard.dart` keeps Back in the app while search or selection is open.
+- Removed: aura field, orb, glass, tilt, hyperspace, liquid effects, constellation, Lab, both shaders, `sensors_plus`, and the quality/tilt/orb settings.
+- `LumenNav.path` is the page on top (pushed pages included); `lumenReaderQuiet` hides the controls while listening.
+
 ## 2026-12-22 — Offline voice in parts, reader title bar
 - Offline paragraphs play piece by piece (`speech_pieces.dart`, `AudioPart`, `_queueParts`); first sound in about 6 s.
 - Reader: book and chapter in their own bar; follow icon back in Lumen.

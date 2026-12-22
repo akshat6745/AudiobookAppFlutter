@@ -1,40 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sensors_plus/sensors_plus.dart';
 
 import '../services/tts/wav_encoder.dart';
-
-/// Compiled fragment programs. A shader that fails to compile (some GPUs)
-/// stays null and the widget paints its non-shader fallback (§9 risks).
-class LumenShaders {
-  static ui.FragmentProgram? aura;
-  static ui.FragmentProgram? orb;
-  static Future<void>? _loading;
-
-  static Future<void> ensureLoaded() => _loading ??= _load();
-
-  static Future<void> _load() async {
-    Future<ui.FragmentProgram?> one(String path) async {
-      try {
-        return await ui.FragmentProgram.fromAsset(path);
-      } catch (e) {
-        debugPrint('Lumen: shader $path unavailable ($e); using fallback');
-        return null;
-      }
-    }
-
-    aura = await one('shaders/aura.frag');
-    orb = await one('shaders/orb.frag');
-  }
-}
 
 /// The one animation clock for every Lumen effect. Effects that run at the
 /// same time share its ticks, so the app draws at most 30 frames a second
@@ -161,66 +135,5 @@ class LumenSounds {
       out[i] = v * env * gain;
     }
     return out;
-  }
-}
-
-/// Device tilt (−1..1 per axis) from gravity, low-pass filtered. Only
-/// listens while someone listens to it, so it costs nothing off screen.
-class LumenTilt {
-  static final ValueNotifier<Offset> value = ValueNotifier(Offset.zero);
-  static StreamSubscription<AccelerometerEvent>? _sub;
-  static int _users = 0;
-  static Offset _raw = Offset.zero;
-  // Smoothing runs on the shared clock (15/s), so tilt never adds frames of
-  // its own; a still phone changes nothing and draws nothing.
-  static final _pacer = FramePacer((_) {
-    final next = Offset.lerp(value.value, _raw, 0.35)!;
-    if ((next - value.value).distance > 0.004) value.value = next;
-  }, fps: 15);
-
-  static void acquire() {
-    if (_users++ > 0) return;
-    _pacer.start();
-    _life ??= AppLifecycleListener(
-      onHide: _unlisten,
-      onShow: () {
-        if (_users > 0) _listen();
-      },
-    );
-    _listen();
-  }
-
-  // The sensor is off while the app is hidden (screen off, listening).
-  static AppLifecycleListener? _life;
-
-  static void _unlisten() {
-    _sub?.cancel();
-    _sub = null;
-  }
-
-  static void _listen() {
-    if (_sub != null) return;
-    try {
-      // 20 Hz is plenty for a smoothed parallax and a quarter of the
-      // sensor wakeups of the UI rate.
-      _sub = accelerometerEventStream(
-              samplingPeriod: const Duration(milliseconds: 50))
-          .listen((e) {
-        // Phone upright in portrait ≈ (0, 9.8, 0); tilt = sideways / pitch.
-        final target = Offset(
-          (-e.x / 9.8).clamp(-1.0, 1.0),
-          ((e.z / 9.8) - 0.35).clamp(-1.0, 1.0),
-        );
-        _raw = target;
-      }, onError: (_) {});
-    } catch (_) {}
-  }
-
-  static void release() {
-    if (--_users > 0) return;
-    _pacer.stop();
-    _users = 0;
-    _unlisten();
-    value.value = Offset.zero;
   }
 }

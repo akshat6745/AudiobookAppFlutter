@@ -4,10 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../lumen/disintegrate.dart';
-import '../lumen/liquid_reveal.dart';
+import '../lumen/removal_fade.dart';
+import '../lumen/lumen_dock.dart';
 import '../lumen/lumen_library.dart';
 import '../lumen/lumen_settings.dart';
+import '../lumen/lumen_tokens.dart';
 import '../models/chapter.dart';
 import '../models/novel.dart';
 import '../providers/audio_providers.dart';
@@ -17,6 +18,7 @@ import '../providers/progress_providers.dart';
 import '../services/novel_api.dart';
 import '../router.dart';
 import '../theme/app_theme.dart';
+import '../widgets/back_guard.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/recap_chip.dart';
 
@@ -29,6 +31,9 @@ class NovelListScreen extends ConsumerStatefulWidget {
 
 class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   String _query = '';
+
+  /// Lumen: the search field is open (it hides behind an icon otherwise).
+  bool _searching = false;
   bool _isUploading = false;
 
   /// Slugs of the novels picked for bulk delete. Non-empty means selection
@@ -44,6 +49,8 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
       if (!_isDeleting) _toggleSelected(n);
       return;
     }
+    // Or the keyboard comes back with the library.
+    FocusManager.instance.primaryFocus?.unfocus();
     final deleted = await context.push<bool>('/chapters', extra: n);
     if (deleted == true && mounted) {
       ref.invalidate(libraryNovelsProvider);
@@ -92,7 +99,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     if (confirmed != true || !mounted) return;
 
     setState(() => _isDeleting = true);
-    await Disintegrate.dissolve(targets.map((n) => 'book:${n.slug}'));
+    await RemovalFade.out(targets.map((n) => 'book:${n.slug}'));
     final failed = <Novel>[];
     final playingSlug = ref.read(audioStateProvider).novel?.slug;
     for (final novel in targets) {
@@ -105,7 +112,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     if (!mounted) return;
 
     final deleted = targets.where((n) => !failed.contains(n)).toList();
-    Disintegrate.restore(failed.map((n) => 'book:${n.slug}'));
+    RemovalFade.restore(failed.map((n) => 'book:${n.slug}'));
     // Don't keep narrating a novel that no longer exists.
     if (deleted.any((n) => n.slug == playingSlug)) {
       await ref.read(playbackCoordinatorProvider).stop();
@@ -130,6 +137,12 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
           : 'Could not delete ${failed.length} of $count. '
                 'They are still selected — try again.',
     );
+  }
+
+  @override
+  void dispose() {
+    BackGuard.held = false;
+    super.dispose();
   }
 
   @override
@@ -208,6 +221,66 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     return 'GOOD EVENING';
   }
 
+  /// Back leaves selection, then search, before it leaves the library. Not
+  /// while a book is open on top, or a dialog.
+  Future<bool> _onBack() async {
+    final top = GoRouter.of(context)
+        .routerDelegate
+        .currentConfiguration
+        .last
+        .matchedLocation;
+    if (top != '/novels' || lumenPopupObserver.open.value > 0) return false;
+    if (_selecting) {
+      if (!_isDeleting) _clearSelection();
+      return true;
+    }
+    if (_searching) {
+      _toggleSearch();
+      return true;
+    }
+    return false;
+  }
+
+  void _toggleSearch() => setState(() {
+        _searching = !_searching;
+        _query = '';
+      });
+
+  Widget _lumenHeader() {
+    final h = DateTime.now().hour;
+    final greeting = h < 5
+        ? 'Still up?'
+        : h < 12
+            ? 'Good morning'
+            : h < 17
+                ? 'Good afternoon'
+                : 'Good evening';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 16, 10, 12),
+      child: Row(
+        children: [
+          Expanded(child: Text(greeting, style: LumenText.page)),
+          IconButton(
+            tooltip: 'Add an EPUB',
+            onPressed: _isUploading ? null : _handleUploadEbook,
+            icon: _isUploading
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_rounded),
+          ),
+          IconButton(
+            tooltip: _searching ? 'Close search' : 'Search your library',
+            onPressed: _toggleSearch,
+            icon: Icon(
+                _searching ? Icons.close_rounded : Icons.search_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// The novel most recently read on *any* device (server timestamps only,
   /// so the device clock never decides), with its exact paragraph.
   /// Unacknowledged local entries (null timestamp) count as newest: they are
@@ -233,14 +306,17 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(libraryNovelsProvider);
     final progress = ref.watch(progressProvider);
+    final lumen = ref.watch(lumenEnabledProvider);
     final novels = async.valueOrNull ?? const <Novel>[];
 
+    final holdsBack = _selecting || _searching;
+    BackGuard.held = holdsBack;
     return PopScope(
-      // Back exits selection mode first instead of leaving the screen.
-      canPop: !_selecting,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selecting) _clearSelection();
-      },
+      // Tells Android that Back is handled here while selecting or searching.
+      // The listener does it: go_router never asks the first page of a tab.
+      canPop: !holdsBack,
+      child: BackButtonListener(
+        onBackButtonPressed: _onBack,
       child: SafeArea(
         child: Column(
           children: [
@@ -253,6 +329,8 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                     ? null
                     : () => _confirmAndDeleteSelected(novels),
               )
+            else if (lumen)
+              _lumenHeader()
             else
               Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -265,20 +343,9 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                         children: [
                           Text(_greeting(), style: AppText.overline),
                           const SizedBox(height: AppSpace.xs),
-                          if (ref.watch(lumenEnabledProvider))
-                            LiquidRevealText('Library',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineMedium!
-                                    .copyWith(
-                                        fontSize: 44,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -1.2))
-                          else
-                            Text('Library',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineMedium),
+                          Text('Library',
+                              style:
+                                  Theme.of(context).textTheme.headlineMedium),
                         ],
                       ),
                     ),
@@ -297,11 +364,12 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                   ],
                 ),
               ),
-            if (novels.isNotEmpty)
+            if (novels.isNotEmpty && (!lumen || _searching))
               Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
                 child: TextField(
+                  autofocus: lumen,
                   decoration: const InputDecoration(
                     hintText: 'Search your library',
                     prefixIcon: Icon(Icons.search),
@@ -365,7 +433,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                     ]);
                   }
 
-                  if (ref.watch(lumenEnabledProvider)) {
+                  if (lumen) {
                     return LumenLibraryView(
                       books: filtered,
                       resume: resume,
@@ -421,7 +489,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }

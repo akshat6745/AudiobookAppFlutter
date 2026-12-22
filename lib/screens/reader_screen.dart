@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 
 
 import '../lumen/aura_palette.dart';
+import '../lumen/chapter_names.dart';
+import '../lumen/lumen_dock.dart';
 import '../lumen/lumen_settings.dart';
 import '../lumen/lumen_tokens.dart';
 import '../lumen/playback_pulse.dart';
@@ -88,12 +90,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _armQuiet();
+    // Opened to listen: stay with the voice until the reader scrolls away.
+    _followMode =
+        ref.read(lumenEnabledProvider) && widget.startParagraph != null;
     _localChapters = List.of(widget.chapters);
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
   @override
   void dispose() {
+    _quietTimer?.cancel();
+    // Not during teardown: the dock listens and would rebuild.
+    Future.microtask(() => lumenReaderQuiet.value = false);
     // Clear keys eagerly so any stale GlobalKey references can't be
     // resurrected by a late frame callback after navigation.
     _itemKeys.clear();
@@ -325,6 +334,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final hasPlaying = isThisChapter && currentIndex != null;
 
+    ref.listen(steadyNarratingProvider, (_, listening) {
+      if (listening) return _armQuiet();
+      _quietTimer?.cancel();
+      lumenReaderQuiet.value = false;
+    });
+
     // Narrowed to just this chapter's own download record + active-transfer
     // flag — without this, any other chapter's download progressing (a
     // frequent update while a queue is running) rebuilt every open reader.
@@ -343,9 +358,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final lumen = ref.watch(lumenEnabledProvider);
     return Scaffold(
-      // Lumen: the reading column is matte black; light stays at the edges.
-      backgroundColor: lumen ? LumenColors.base.withValues(alpha: 0.9) : null,
-      appBar: AppBar(
+      appBar: lumen
+          ? _lumenBar(hasPlaying ? currentIndex : null,
+              downloaded: downloaded, downloading: downloading)
+          : AppBar(
         titleSpacing: 0,
         bottom: _ReaderTitleBar(
           title: widget.novel.title,
@@ -412,7 +428,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           ),
         ],
       ),
-      body: Stack(
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _wake(),
+        child: Stack(
         children: [
           _buildBody(currentIndex, isThisChapter),
           if (lumen && hasPlaying && !_followMode)
@@ -426,7 +445,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 child: child!,
               ),
               child: Center(
-                child: ActionChip(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: lumenReaderQuiet,
+                  builder: (_, quiet, chip) => IgnorePointer(
+                    ignoring: quiet,
+                    child: AnimatedOpacity(
+                      opacity: quiet ? 0 : 1,
+                      duration: const Duration(milliseconds: 260),
+                      child: chip,
+                    ),
+                  ),
+                  child: ActionChip(
                   avatar: const Icon(Icons.graphic_eq_rounded, size: 18),
                   label: const Text('Back to voice ↓'),
                   // Opaque: it floats over the book's text.
@@ -439,7 +468,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     });
                     _scrollToActive(currentIndex);
                   },
-                ),
+                )),
               ),
             ),
           const Align(
@@ -447,8 +476,129 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             child: GlobalMiniPlayer(),
           ),
         ],
+      )),
+    );
+  }
+
+  /// Lumen's bar: follow, ask, text settings, and a menu for the rest. It
+  /// fades with the mini player while you just listen.
+  PreferredSizeWidget _lumenBar(
+    int? playing, {
+    required bool downloaded,
+    required bool downloading,
+  }) {
+    final prev = _adjacentChapter(-1);
+    final next = _adjacentChapter(1);
+    final bar = AppBar(
+      titleSpacing: 0,
+      bottom: _ReaderTitleBar(
+        title: widget.novel.title,
+        chapter: ChapterName.of(_chapter).short,
+        textScaler: MediaQuery.textScalerOf(context),
+      ),
+      actions: [
+        if (playing != null)
+          IconButton(
+            tooltip: _followMode
+                ? 'Following playback (tap to stop)'
+                : 'Scroll to playing paragraph and follow',
+            icon: Icon(
+              _followMode ? Icons.my_location : Icons.location_searching,
+              color: _followMode ? ref.watch(currentAccentProvider) : null,
+            ),
+            onPressed: () {
+              setState(() => _followMode = !_followMode);
+              if (_followMode) _scrollToActive(playing);
+            },
+          ),
+        StoryButton(novel: widget.novel),
+        IconButton(
+          tooltip: 'Reading settings',
+          onPressed: () => _showSettings(context),
+          icon: const Icon(Icons.text_fields),
+        ),
+        PopupMenuButton<VoidCallback>(
+          tooltip: 'More options',
+          onSelected: (run) => run(),
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: () => _openChapter(prev!),
+              enabled: prev != null,
+              child: const Text('Previous chapter'),
+            ),
+            PopupMenuItem(
+              value: () => _openChapter(next!),
+              enabled: next != null,
+              child: const Text('Next chapter'),
+            ),
+            PopupMenuItem(
+              value: _startDownload,
+              enabled: !downloaded && !downloading,
+              child: Text(downloaded
+                  ? 'Downloaded'
+                  : downloading
+                      ? 'Downloading\u2026'
+                      : 'Download chapter'),
+            ),
+          ],
+        ),
+      ],
+    );
+    return PreferredSize(
+      preferredSize: bar.preferredSize,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _wake(),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: lumenReaderQuiet,
+          child: bar,
+          builder: (_, quiet, child) => IgnorePointer(
+            ignoring: quiet,
+            child: AnimatedOpacity(
+              opacity: quiet ? 0 : 1,
+              duration: const Duration(milliseconds: 260),
+              child: child,
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  void _openChapter(Chapter c) => context.pushReplacement(
+        '/reader',
+        extra: ReaderArgs(
+            novel: widget.novel, chapter: c, chapters: _localChapters),
+      );
+
+  // ---- Lumen: controls step aside while you listen ----
+
+  static const _quietAfter = Duration(seconds: 5);
+  Timer? _quietTimer;
+
+  /// The current touch brought the controls back, so it does nothing else.
+  bool _touchWoke = false;
+
+  void _wake() {
+    _touchWoke = lumenReaderQuiet.value;
+    lumenReaderQuiet.value = false;
+    _armQuiet();
+  }
+
+  void _armQuiet() {
+    _quietTimer?.cancel();
+    if (!ref.read(lumenEnabledProvider)) return;
+    _quietTimer = Timer(_quietAfter, () {
+      if (!mounted) return;
+      final listening = ref.read(steadyNarratingProvider) &&
+          _isPlayingThisChapter(ref.read(audioStateProvider));
+      if (!listening) return; // starting to listen arms it again
+      // Never hide controls from a screen reader, or under another page.
+      if (MediaQuery.accessibleNavigationOf(context)) return;
+      final onTop = ModalRoute.of(context)?.isCurrent ?? true;
+      if (!onTop || lumenPlayerCovering.value) return _armQuiet();
+      lumenReaderQuiet.value = true;
+    });
   }
 
   Widget _buildBody(int? currentIndex, bool isThisChapter) {
@@ -514,7 +664,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         (_followMode ||
             scrolled == null ||
             DateTime.now().difference(scrolled) > const Duration(seconds: 8));
-    final aura = lumen ? ref.watch(currentAuraProvider) : null;
+    final accent =
+        lumen ? ref.watch(currentAccentProvider) : AppColors.primary;
+    // The book's own chapter title, instead of "Chapter 6: CHAPTER IV".
+    final ownTitle = lumen ? ChapterName.of(_chapter).name : null;
     return NotificationListener<ScrollStartNotification>(
       onNotification: _onUserScroll,
       child: Center(
@@ -549,20 +702,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 // Focus field: everything but the voice recedes. Dimmed
                 // through the text colour, not an Opacity/blur layer, so it
                 // costs nothing per frame.
-                color: focusOn && !isActive
-                    ? AppColors.textDark.withValues(alpha: 0.4)
+                color: lumen
+                    ? focusOn && !isActive
+                        ? LumenColors.dim
+                        : isActive || isTitle
+                            ? LumenColors.ink
+                            : LumenColors.text
                     : isActive || isTitle
                         ? AppColors.textDark
                         : AppColors.textDark.withValues(alpha: 0.88),
               );
+              final line = isTitle && ownTitle != null
+                  ? ownTitle
+                  : _displayContent[index];
               Widget text = isActive && narrating
                   ? WordLightText(
                       key: ValueKey('wl-${_chapter.chapterNumber}-$index'),
                       paragraphIndex: index,
-                      text: _displayContent[index],
+                      text: line,
                       style: textStyle,
                     )
-                  : Text(_displayContent[index], style: textStyle);
+                  : Text(line, style: textStyle);
               return Semantics(
                 key: key,
                 button: true,
@@ -574,20 +734,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   curve: Curves.easeOut,
                   margin: EdgeInsets.only(bottom: isTitle ? AppSpace.lg : 2),
                   decoration: BoxDecoration(
-                    color: isActive
-                        ? (aura?.dominant ?? AppColors.primary).withValues(
-                            alpha: aura != null ? 0.08 : 0.10,
-                          )
+                    color: isActive && !lumen
+                        ? AppColors.primary.withValues(alpha: 0.10)
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppSpace.sm),
+                    borderRadius:
+                        lumen ? null : BorderRadius.circular(AppSpace.sm),
                     border: Border(
                       left: BorderSide(
                         color: isActive
-                            ? (aura?.dominant ?? AppColors.primary)
+                            ? accent
                             : isSaved
-                            ? AppColors.primary.withValues(alpha: 0.35)
+                            ? (lumen ? LumenColors.muted : AppColors.primary)
+                                  .withValues(alpha: 0.35)
                             : Colors.transparent,
-                        width: 3,
+                        width: lumen ? 2 : 3,
                       ),
                     ),
                   ),
@@ -624,6 +784,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   /// Closing card: what comes next, so finishing a chapter has a next step.
   Widget _buildEndOfChapter() {
     final next = _adjacentChapter(1);
+    final nextName = next != null && ref.watch(lumenEnabledProvider)
+        ? ChapterName.of(next)
+        : null;
     final chaptersKnown = _localChapters.isNotEmpty;
     if (!chaptersKnown) return const SizedBox(height: AppSpace.xl);
     return Padding(
@@ -634,7 +797,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         AppSpace.lg,
       ),
       child: Material(
-        color: AppColors.cardDark,
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: next == null
@@ -642,9 +805,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 padding: const EdgeInsets.all(AppSpace.xl),
                 child: Column(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.auto_stories_rounded,
-                      color: AppColors.primary,
+                      color: Theme.of(context).colorScheme.primary,
                       size: 32,
                     ),
                     const SizedBox(height: AppSpace.md),
@@ -679,17 +842,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                             const Text('UP NEXT', style: AppText.overline),
                             const SizedBox(height: AppSpace.xs),
                             Text(
-                              'Chapter ${next.chapterNumber}',
+                              nextName?.short ??
+                                  'Chapter ${next.chapterNumber}',
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            if (next.chapterTitle.isNotEmpty &&
-                                next.chapterTitle !=
-                                    'Chapter ${next.chapterNumber}')
+                            if (nextName != null
+                                ? nextName.name != nextName.short
+                                : next.chapterTitle.isNotEmpty &&
+                                      next.chapterTitle !=
+                                          'Chapter ${next.chapterNumber}')
                               Text(
-                                next.chapterTitle,
+                                nextName?.title ?? next.chapterTitle,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -700,9 +866,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           ],
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.arrow_forward_rounded,
-                        color: AppColors.primary,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ],
                   ),
@@ -713,6 +879,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<void> _onParagraphTap(int index) async {
+    // This touch only brought the controls back.
+    if (_touchWoke) return;
+    if (ref.read(lumenEnabledProvider)) setState(() => _followMode = true);
     // Choosing a paragraph to hear puts you back with the voice: focus
     // mode shouldn't wait out the "recently scrolled" delay.
     if (_userScrolledAt != null) setState(() => _userScrolledAt = null);

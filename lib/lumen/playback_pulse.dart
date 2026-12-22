@@ -13,7 +13,7 @@ import 'lumen_fx.dart';
 import 'loudness_envelope.dart';
 
 /// One source of playback visuals: position, duration, smoothed loudness.
-/// Ticks on a timer at [fps] (set from the quality tier) only while
+/// Ticks on a timer at [fps], only while
 /// narration plays, something is listening and the app is in the
 /// foreground, so an idle or backgrounded app does no work. Each tick asks
 /// for exactly one frame (a per-vsync frame callback would redraw the whole
@@ -28,8 +28,9 @@ class PlaybackPulse extends ChangeNotifier {
     );
   }
 
-  /// Visual update rate: 30 on Full, 15 on Lite, 0 (no animation) on Still.
-  static int fps = 30;
+  /// Visual updates a second: plenty for words and the voice line, and half
+  /// the drawing of 30.
+  static const fps = 15;
 
   late final AppLifecycleListener _life;
 
@@ -54,25 +55,21 @@ class PlaybackPulse extends ChangeNotifier {
     return (position.inMilliseconds / d).clamp(0.0, 1.0);
   }
 
-  late final FramePacer _pacer = FramePacer((_) => _tick());
+  late final FramePacer _pacer = FramePacer((_) => _tick(), fps: fps);
 
   bool get _live => playing || loading || level > 0.01;
 
   void _schedule() {
-    final f = fps;
-    if (f <= 0 || !hasListeners || !_live) return _stop();
+    if (!hasListeners || !_live) return _stop();
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return _stop();
-    _pacer
-      ..fps = f
-      ..start();
+    _pacer.start();
   }
 
   void _stop() => _pacer.stop();
 
   void _tick() {
-    if (!hasListeners || fps <= 0) return _stop();
-    _pacer.fps = fps;
+    if (!hasListeners) return _stop();
     _sample(paused: !playing);
     notifyListeners();
     if (!_live) _stop();

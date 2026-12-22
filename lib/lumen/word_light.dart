@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'aura_palette.dart';
 import 'lumen_tokens.dart';
 import 'playback_pulse.dart';
 
@@ -100,21 +99,16 @@ class _WordLightTextState extends ConsumerState<WordLightText> {
 
   @override
   Widget build(BuildContext context) {
-    final aura = ref.watch(currentAuraProvider);
     final lit = _lit.clamp(0, widget.text.length);
     return Text.rich(
       TextSpan(children: [
         TextSpan(
           text: widget.text.substring(0, lit),
-          // Colour only: a blurred text shadow would be re-rendered for
-          // every glyph on every frame.
-          style: TextStyle(
-            color: Color.lerp(LumenColors.ink, aura.dominant, 0.18),
-          ),
+          style: const TextStyle(color: Colors.white),
         ),
         TextSpan(
           text: widget.text.substring(lit),
-          style: TextStyle(color: LumenColors.ink.withValues(alpha: 0.5)),
+          style: const TextStyle(color: LumenColors.dim),
         ),
       ]),
       style: widget.style,

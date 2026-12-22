@@ -699,7 +699,7 @@ class _PresetChip extends StatelessWidget {
         width: 150,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: AppColors.cardDark,
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isActive
