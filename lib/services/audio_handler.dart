@@ -5,6 +5,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 
+import '../models/paragraph_audio.dart';
 import 'audio_cache_manager.dart';
 
 /// What to do when a transient ([AudioInterruptionType.pause]) interruption
@@ -180,6 +181,122 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// paragraph length; guards against the player itself hanging.
   static const _sourceTimeout = Duration(seconds: 15);
 
+  // ---- A paragraph that arrives in parts (on-device voice) ----
+
+  /// The paragraph in the player while it plays part by part; null when it
+  /// is a single file.
+  ParagraphAudioData? _entry;
+  ConcatenatingAudioSource? _playlist;
+
+  /// How many of [_entry]'s parts the player has.
+  int _queued = 0;
+  bool _queueing = false;
+
+  /// More of this paragraph is still to come, so reaching the end of what
+  /// the player has is not the end of the paragraph.
+  bool get _moreParts {
+    final e = _entry;
+    return e != null && (!e.isValid || _queued < e.parts.length);
+  }
+
+  /// The player ran out of parts and waits for the voice.
+  bool get _starved =>
+      _moreParts && _player.processingState == ProcessingState.completed;
+
+  void _dropParts() {
+    _entry?.removeListener(_onParts);
+    cache.setPlaying(null);
+    _entry = null;
+    _playlist = null;
+    _queued = 0;
+  }
+
+  Duration get _partOffset {
+    final e = _entry;
+    if (e == null) return Duration.zero;
+    final n = (_player.currentIndex ?? 0).clamp(0, e.parts.length);
+    return Duration(
+        milliseconds: e.parts.take(n).fold(0, (sum, p) => sum + p.ms));
+  }
+
+  /// Length of the paragraph, only when known exactly.
+  Duration? get _exactDuration =>
+      _entry == null ? _player.duration : (_moreParts ? null : duration);
+
+  void _onParts() {
+    final e = _entry;
+    if (e == null) return;
+    if (!e.isLoading && !e.isValid && _wantsPlayback) {
+      if (e.interrupted) {
+        // A new voice was chosen: carry on with it.
+        scheduleMicrotask(_continueParts);
+      } else if (_starved) {
+        // The voice failed and there is nothing left to play.
+        _lastLoadFailed = true;
+        _wantsPlayback = false;
+        cache.setPlaybackActive(false);
+        _emitPlaybackState(isLoading: false);
+        return;
+      }
+    }
+    unawaited(_queueParts());
+  }
+
+  /// Hands newly spoken parts to the player, one at a time, and restarts it
+  /// if it had run dry.
+  Future<void> _queueParts() async {
+    if (_queueing) return;
+    _queueing = true;
+    try {
+      while (true) {
+        final e = _entry;
+        final list = _playlist;
+        if (e == null || list == null || _queued >= e.parts.length) break;
+        final i = _queued++;
+        await list.add(AudioSource.uri(Uri.file(e.parts[i].uri)));
+        if (!identical(list, _playlist)) continue;
+        if (_player.processingState == ProcessingState.completed) {
+          await _player.seek(Duration.zero, index: i);
+          if (_wantsPlayback && !_transientInterruption) {
+            unawaited(_player.play().catchError((Object _) {}));
+          }
+          // Until the player reports it left the end, the next part would
+          // look like another dry spell and skip this one.
+          await _player.processingStateStream
+              .firstWhere((s) => s != ProcessingState.completed)
+              .timeout(const Duration(seconds: 2),
+                  onTimeout: () => ProcessingState.ready);
+        }
+      }
+    } catch (_) {
+      // The source was replaced while a part was being added.
+    } finally {
+      _queueing = false;
+    }
+    // The voice finished with nothing more to add after the player ran out.
+    if (_entry != null &&
+        !_moreParts &&
+        _player.processingState == ProcessingState.completed &&
+        _wantsPlayback &&
+        !_transientInterruption) {
+      await _triggerAutoAdvance();
+    }
+  }
+
+  /// Makes sure the rest of the playing paragraph is being generated.
+  void _continueParts() {
+    final e = _entry;
+    if (e == null || e.isValid || e.isLoading) return;
+    if (!cache.continueParagraph(e)) {
+      // Its session is gone (another voice was chosen): speak it again.
+      final i = _currentIndex;
+      if (i != null && i < _paragraphs.length) {
+        unawaited(
+            playParagraph(paragraphIndex: i, paragraphText: _paragraphs[i]));
+      }
+    }
+  }
+
   AudiobookHandler({required this.cache}) {
     _wireStreams();
     _wireAudioSessionEvents();
@@ -208,6 +325,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// one.
   void setParagraphs(List<String> paragraphs) {
     _generation++;
+    _dropParts();
     _paragraphs = paragraphs;
     _currentIndex = null;
     _loadedIndex = null;
@@ -223,9 +341,18 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
 
   /// Read-only playback facts for visuals (Lumen orb / word light). They
   /// never drive playback decisions.
-  Duration get position => _player.position;
-  Duration? get duration => _player.duration;
-  String? get currentAudioUri => _currentAudioUri;
+  Duration get position => _partOffset + _player.position;
+  Duration? get duration =>
+      _entry == null ? _player.duration : _entry!.partsDuration;
+
+  /// The file being played, and the position within it.
+  String? get currentAudioUri {
+    final e = _entry;
+    final i = _player.currentIndex ?? 0;
+    return e != null && i < e.parts.length ? e.parts[i].uri : _currentAudioUri;
+  }
+
+  Duration get filePosition => _player.position;
 
   /// Paragraph whose audio is loaded in the player (null while switching).
   int? get loadedIndex => _loadedIndex;
@@ -242,7 +369,9 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// that intends to play as soon as it finishes.
   bool get _shouldPauseOnToggle =>
       _isEffectivelyPlaying ||
-      (_loadInFlight && _wantsPlayback && !_transientInterruption);
+      ((_loadInFlight || _starved) &&
+          _wantsPlayback &&
+          !_transientInterruption);
 
   /// Silences the player before loading a new chapter/paragraph without
   /// clearing [_wantsPlayback], so auto-advance and in-flight interruptions
@@ -270,6 +399,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     bool current() => _isCurrent(gen, paragraphIndex) && req == _request;
     try {
       _currentIndex = paragraphIndex;
+      _dropParts();
       // The player's source no longer matches _currentIndex until
       // setAudioSource below succeeds; this blocks its stale `completed`.
       _loadedIndex = null;
@@ -293,7 +423,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
 
       if (!current()) return false;
 
-      if (audio == null || !audio.isValid) {
+      if (audio == null || (!audio.isValid && audio.parts.isEmpty)) {
         _lastLoadFailed = _wantsPlayback;
         _wantsPlayback = false;
         _emitPlaybackState(isLoading: false);
@@ -321,11 +451,28 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       final uri = (audioUri.startsWith('data:') || audioUri.startsWith('http'))
           ? Uri.parse(audioUri)
           : Uri.file(audioUri);
-      await _player
-          .setAudioSource(AudioSource.uri(uri))
-          .timeout(_sourceTimeout);
+      final inParts = !audio.isValid || audio.parts.length > 1;
+      final AudioSource source;
+      if (inParts) {
+        _entry = audio;
+        cache.setPlaying(audio);
+        _queued = audio.parts.length;
+        source = _playlist = ConcatenatingAudioSource(
+          useLazyPreparation: false,
+          children: [
+            for (final p in audio.parts) AudioSource.uri(Uri.file(p.uri)),
+          ],
+        );
+      } else {
+        source = AudioSource.uri(uri);
+      }
+      await _player.setAudioSource(source).timeout(_sourceTimeout);
 
       if (!current()) return false;
+      if (inParts) {
+        audio.addListener(_onParts);
+        unawaited(_queueParts()); // whatever arrived while loading
+      }
       _loadedIndex = paragraphIndex;
       _currentAudioUri = audioUri;
 
@@ -376,6 +523,8 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   Future<void> play() async {
     _wantsPlayback = true;
     _transientInterruption = false;
+    // Before the cache wakes up, so this paragraph is generated first.
+    _continueParts();
     cache.setPlaybackActive(true);
 
     // 1. If a paragraph load is already in flight (e.g. paused while the next
@@ -412,14 +561,21 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
 
+    // Waiting for the voice mid-paragraph: it plays on when a part arrives.
+    if (_starved) {
+      _emitPlaybackState();
+      unawaited(_queueParts());
+      return;
+    }
+
     // 3. If the loaded paragraph already reached completed, or was paused in
     //    its final <=1s (which is mostly trailing silence / A2DP buffer tail),
     //    calling _player.play() would either no-op at STATE_ENDED or play a
     //    brief blip of silence. Advance directly to the next paragraph.
     if (_player.processingState == ProcessingState.completed ||
         isNearParagraphEnd(
-          position: _player.position,
-          duration: _player.duration,
+          position: position,
+          duration: _exactDuration,
         )) {
       _lastCompletedIndex = null;
       await _triggerAutoAdvance();
@@ -466,6 +622,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     // `playParagraph` call already in flight — don't re-trigger auto-advance
     // or a stale play against an index/session that no longer exists.
     _generation++;
+    _dropParts();
     _currentIndex = null;
     _loadedIndex = null;
     _lastCompletedIndex = null;
@@ -512,7 +669,16 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) async {
+    final e = _entry;
+    if (e == null) return _player.seek(position);
+    var ms = position.inMilliseconds;
+    var i = 0;
+    while (i < _queued - 1 && ms >= e.parts[i].ms) {
+      ms -= e.parts[i++].ms;
+    }
+    await _player.seek(Duration(milliseconds: ms), index: i);
+  }
 
   @override
   Future<void> skipToNext() async {
@@ -532,6 +698,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setSpeed(double speed) async {
     final clamped = speed.clamp(0.25, 4.0);
     _playbackSpeed = clamped;
+    cache.playbackSpeed = clamped;
     await _player.setSpeed(clamped);
     _rateApplied = true;
     _emitPlaybackState();
@@ -617,10 +784,10 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
           _transientInterruption = false;
           final decision = decideInterruptionResume(
             wantsPlayback: _wantsPlayback,
-            loadInFlight: _loadInFlight,
+            loadInFlight: _loadInFlight || _starved,
             processingState: _player.processingState,
-            position: _player.position,
-            duration: _player.duration,
+            position: position,
+            duration: _exactDuration,
           );
           switch (decision) {
             case InterruptionResumeDecision.resume:
@@ -646,6 +813,13 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> _onPlayerStateChanged(PlayerState state) async {
     _emitPlaybackState();
+
+    // The end of the parts so far is not the end of the paragraph.
+    if (state.processingState == ProcessingState.completed && _moreParts) {
+      if (_wantsPlayback) _continueParts();
+      unawaited(_queueParts());
+      return;
+    }
 
     // Auto-advance trigger. just_audio fires processingState == completed
     // reliably on both Android (ExoPlayer) and iOS (AVAudioPlayer) — no
@@ -685,8 +859,8 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   void _emitPlaybackState({bool? isLoading}) {
     final playing = _isEffectivelyPlaying;
     final processingState = _player.processingState;
-    final bufferedPosition = _player.bufferedPosition;
-    final position = _player.position;
+    final bufferedPosition = _partOffset + _player.bufferedPosition;
+    final position = this.position;
 
     playbackState.add(
       PlaybackState(
@@ -705,7 +879,8 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
           MediaAction.playPause,
         },
         androidCompactActionIndices: const [0, 1, 2],
-        processingState: _mapProcessingState(processingState, isLoading),
+        processingState: _mapProcessingState(
+            processingState, isLoading ?? (_starved && _wantsPlayback ? true : null)),
         playing: playing,
         updatePosition: position,
         bufferedPosition: bufferedPosition,

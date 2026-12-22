@@ -13,6 +13,7 @@ import 'offline_content_service.dart';
 import 'saved_chapter_audio.dart';
 import 'tts/hindi_voices.dart';
 import 'tts/remote_tts_engine.dart';
+import 'tts/speech_pieces.dart';
 import 'tts/tts_engine.dart';
 
 /// Cache key: (novel slug, chapter number, paragraph index). Using the full
@@ -238,6 +239,10 @@ class AudioCacheManager {
       return cached;
     }
 
+    if (_speaksOnDevice(paragraphText)) {
+      return _getAsSpoken(key, paragraphIndex, paragraphText, allParagraphs);
+    }
+
     final inFlight = _activeRequests[key];
     if (inFlight != null && !fresh) {
       try {
@@ -254,16 +259,6 @@ class AudioCacheManager {
       } catch (_) {
         // Stale session or load failure — fall through to a fresh load.
       }
-      // Dropped because the listener paused: starting it again would keep the
-      // CPU busy for audio nobody wants. Play asks for it afresh.
-      if (_engine.isOnDevice && !_playbackActive) return null;
-    }
-
-    // The listener is waiting for this paragraph: on-device work for any
-    // other one would only hold it up (the engine runs one at a time).
-    if (_engine.isOnDevice && _activeRequests.isNotEmpty) {
-      _preloadAnchor = -1; // set again once this paragraph is ready
-      _engine.cancelPending();
     }
 
     final data = await _loadAudioForParagraph(
@@ -275,6 +270,123 @@ class AudioCacheManager {
       _triggerPreload(paragraphIndex, allParagraphs);
     }
     return data;
+  }
+
+  bool _speaksOnDevice(String text) =>
+      !kIsWeb &&
+      _engine.isOnDevice &&
+      !_useSavedAudio &&
+      !isMostlyDevanagari(text);
+
+  /// A book was opened, so listening may start any moment.
+  void warmUp() => _engine.warmUp();
+
+  /// How fast the player runs: faster needs a longer head start.
+  double playbackSpeed = 1;
+
+  /// Time the on-device voice takes per character, from its latest parts.
+  double _genMsPerChar = 0;
+
+  /// On-device: returns as soon as enough of the paragraph exists to play
+  /// through to its end; the rest keeps arriving in [ParagraphAudioData.parts].
+  Future<ParagraphAudioData?> _getAsSpoken(_CacheKey key, int index,
+      String text, List<String> allParagraphs) async {
+    final gen = _generation;
+    // A preload already running for it may be cancelled under us (a pause a
+    // moment ago): then ask once more.
+    var joined = _activeRequests.containsKey(key);
+    while (true) {
+      if (!_activeRequests.containsKey(key)) {
+        // The listener is waiting for this paragraph: work for any other one
+        // would only hold it up (the engine runs one at a time).
+        if (_activeRequests.isNotEmpty) {
+          _preloadAnchor = -1; // set again once this paragraph is ready
+          _engine.cancelPending();
+        }
+        unawaited(_loadAudioForParagraph(index, text));
+      }
+      final entry = _cache[key];
+      if (entry == null) return null;
+      final playable = await _untilPlayable(entry);
+      if (gen != _generation) return null;
+      if (playable) {
+        _triggerPreload(index, allParagraphs);
+        return entry;
+      }
+      // Paused meanwhile: starting it again would keep the CPU busy for
+      // audio nobody wants. Play asks for it afresh.
+      if (!joined || !_playbackActive) return null;
+      joined = false;
+    }
+  }
+
+  Duration? _startDelay(ParagraphAudioData e) {
+    if (e.parts.isEmpty) return null;
+    final chars = e.parts.fold(0, (n, p) => n + p.chars);
+    return speechStartDelay(
+      readyMs: e.partsMs,
+      remaining: e.partsLeft,
+      genMsPerChar: _genMsPerChar,
+      audioMsPerChar: chars == 0 ? 0 : e.partsMs / chars,
+      speed: playbackSpeed,
+    );
+  }
+
+  /// Completes when [e] can play through (true) or its loading ended (false
+  /// unless it is whole).
+  Future<bool> _untilPlayable(ParagraphAudioData e) async {
+    final done = Completer<bool>();
+    Timer? start;
+    void check() {
+      if (done.isCompleted) return;
+      start?.cancel();
+      if (!e.isLoading) return done.complete(e.isValid);
+      final wait = _startDelay(e);
+      if (wait == null) return;
+      if (wait == Duration.zero) return done.complete(true);
+      start = Timer(wait, () {
+        if (!done.isCompleted) done.complete(true);
+      });
+    }
+
+    e.addListener(check);
+    check();
+    final playable = await done.future;
+    start?.cancel();
+    e.removeListener(check);
+    return playable;
+  }
+
+  /// The paragraph the player is going through part by part. A voice change
+  /// clears the cache but not this one: it goes on in the new voice.
+  ParagraphAudioData? _playing;
+  _CacheKey? _playingKey;
+
+  void setPlaying(ParagraphAudioData? entry) {
+    _playing = entry;
+    _playingKey = entry == null ? null : _keyFor(entry.paragraphIndex);
+  }
+
+  /// The player holds [entry] but generation stopped partway (a pause, a new
+  /// voice): generate the rest. False when that is no longer possible, e.g.
+  /// another chapter or the online voice.
+  bool continueParagraph(ParagraphAudioData entry) {
+    final key = _keyFor(entry.paragraphIndex);
+    if (!identical(entry, _playing) ||
+        key != _playingKey ||
+        !_speaksOnDevice(entry.paragraphText)) {
+      return false;
+    }
+    if (entry.isValid) return true;
+    if (!identical(_cache[key], entry)) {
+      if (_activeRequests.containsKey(key)) return false;
+      _cache[key] = entry;
+    }
+    if (!_activeRequests.containsKey(key)) {
+      unawaited(_loadAudioForParagraph(
+          entry.paragraphIndex, entry.paragraphText));
+    }
+    return true;
   }
 
   /// Top up the preload buffer (e.g. on app pause). [count] is retained for
@@ -291,10 +403,12 @@ class AudioCacheManager {
   /// explicit full resets.
   Future<void> clearCache() async {
     _startNewSession();
-    final uris = _cache.values
-        .where((v) => v.audioUri != null && _ownsFile(v.audioUri!))
-        .map((v) => v.audioUri!)
-        .toList();
+    final uris =
+        _cache.values
+            .where((v) => !identical(v, _playing))
+            .expand((v) => v.files)
+            .where(_ownsFile)
+            .toList();
     _cache.clear();
     _offlineCache = null;
     if (!kIsWeb) {
@@ -388,11 +502,15 @@ class AudioCacheManager {
     // [getAudio]) still get the error via their own `await`.
     unawaited(completer.future.catchError((_) {}));
 
-    final entry = ParagraphAudioData(
-      paragraphIndex: index,
-      paragraphText: text,
-      isLoading: true,
-    );
+    // Parts already spoken are kept; the voice continues after them.
+    final entry = existing != null &&
+            existing.paragraphText == text &&
+            existing.parts.isNotEmpty
+        ? existing
+        : ParagraphAudioData(paragraphIndex: index, paragraphText: text);
+    entry
+      ..isLoading = true
+      ..interrupted = false;
     _cache[key] = entry;
 
     try {
@@ -418,6 +536,7 @@ class AudioCacheManager {
     } catch (e) {
       entry.isLoading = false;
       entry.audioReceived = false;
+      entry.interrupted = e is TtsCancelledException;
       if (gen == _generation &&
           e is! TtsCancelledException &&
           identical(_activeRequests[key], completer)) {
@@ -427,6 +546,9 @@ class AudioCacheManager {
       return null;
     } finally {
       if (identical(_activeRequests[key], completer)) _activeRequests.remove(key);
+      entry
+        ..isLoading = false
+        ..changed();
       // A load finished — advance the preload buffer, but only for the
       // session it actually belongs to.
       if (gen == _generation) {
@@ -526,6 +648,42 @@ class AudioCacheManager {
         : _engine;
     final paragraphVoice = hindi ? _hindiVoice : _narratorVoice;
     final dialogueVoice = hindi ? _hindiVoice : _dialogueVoice;
+    if (engine.isOnDevice && !kIsWeb) {
+      final dir = await _ttsCacheDir();
+      if (gen != _generation) return;
+      await engine.synthParts(
+        text: text,
+        paragraphVoice: paragraphVoice,
+        dialogueVoice: dialogueVoice,
+        from: entry.parts.length,
+        onPart: (part) {
+          if (gen != _generation) return;
+          final path = _audioFilePath(
+              dir, '${index}_${entry.parts.length}', part.audio.format);
+          // Synchronous (a few hundred KB) so parts can't change order.
+          File(path).writeAsBytesSync(part.audio.bytes);
+          if (part.chars > 0 && part.genMs > 0) {
+            final rate =
+                max(0, part.genMs - pieceOverheadMs) / part.chars;
+            _genMsPerChar =
+                _genMsPerChar == 0 ? rate : (_genMsPerChar + rate) / 2;
+          }
+          entry
+            ..parts.add(AudioPart(path, part.chars, part.audioMs))
+            ..partsLeft = part.remaining
+            ..audioUri ??= path
+            ..changed();
+        },
+      );
+      if (gen != _generation) return;
+      if (entry.parts.isEmpty) {
+        throw StateError('AudioCacheManager: no audio for paragraph $index');
+      }
+      entry
+        ..audioReceived = true
+        ..isLoading = false;
+      return;
+    }
     final TtsAudio audio;
     if (engine is RemoteTtsEngine) {
       final stream = _Stream();
@@ -622,7 +780,13 @@ class AudioCacheManager {
     return dir != null && p.isWithin(dir, path);
   }
 
-  Future<String> _ttsCachePath(int index, String ext) async {
+  Future<String> _ttsCachePath(int index, String ext) async =>
+      _audioFilePath(await _ttsCacheDir(), '$index', ext);
+
+  String _audioFilePath(String dir, String name, String ext) => p.join(
+      dir, 'audio_${name}_${DateTime.now().millisecondsSinceEpoch}.$ext');
+
+  Future<String> _ttsCacheDir() async {
     final base = _cacheDirOverride ?? await getTemporaryDirectory();
     final dir = Directory(p.join(base.path, 'audio_cache'));
     if (!dir.existsSync()) dir.createSync(recursive: true);
@@ -637,10 +801,7 @@ class AudioCacheManager {
         }
       } catch (_) {}
     }
-    return p.join(
-      dir.path,
-      'audio_${index}_${DateTime.now().millisecondsSinceEpoch}.$ext',
-    );
+    return dir.path;
   }
 
   // ---- Preload engine ----
@@ -670,6 +831,9 @@ class AudioCacheManager {
     if (anchor < 0 || paras.isEmpty) return;
     if (_retryTimer != null) return; // backing off after a failure
     if (!_playbackActive && (_engine.isOnDevice || _loadFailures > 0)) return;
+    // One at a time and in reading order: the rest of the paragraph being
+    // heard comes before the next one. Finishing it calls this again.
+    if (_engine.isOnDevice && _activeRequests.isNotEmpty) return;
 
     var bufferedChars = 0;
     var inFlightCount = 0;
@@ -742,8 +906,7 @@ class AudioCacheManager {
       final index = key.$3;
       if (!sameContext || index < keepStart || index >= keepEnd) {
         toDelete.add(key);
-        final uri = data.audioUri;
-        if (uri != null && _ownsFile(uri)) filesToDelete.add(uri);
+        filesToDelete.addAll(data.files.where(_ownsFile));
       }
     });
 

@@ -2,15 +2,14 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
-import 'dual_voice_segmenter.dart';
 import 'kokoro_voices.dart';
+import 'speech_pieces.dart';
 import 'tts_engine.dart';
 import 'wav_encoder.dart';
 
@@ -47,7 +46,7 @@ class TtsModelPaths {
 /// thread (ANR / "app not responding" on tap/play). The worker loads the model
 /// once and serves generation requests; the main isolate only awaits results,
 /// so the UI stays responsive. Output is 16-bit PCM WAV (played by just_audio).
-class SherpaOnnxTtsEngine implements TtsEngine {
+class SherpaOnnxTtsEngine extends TtsEngine {
   SherpaOnnxTtsEngine({
     required this.paths,
     // Fallback speaker ids when the chosen voice isn't a known Kokoro voice
@@ -74,7 +73,7 @@ class SherpaOnnxTtsEngine implements TtsEngine {
   ReceivePort? _fromWorker;
   Completer<void>? _ready;
   int _nextId = 0;
-  final Map<int, Completer<TtsAudio>> _pending = {};
+  final Map<int, _Request> _pending = {};
 
   /// Requests with an id below this are cancelled. Lives in native memory so
   /// the worker sees a change while it is inside the blocking native call.
@@ -85,13 +84,16 @@ class SherpaOnnxTtsEngine implements TtsEngine {
   bool get isOnDevice => true;
 
   @override
+  void warmUp() => unawaited(_ensureWorker().catchError((Object _) {}));
+
+  @override
   void cancelPending() {
     if (_pending.isEmpty) return;
     _cancelBelow.value = _nextId;
     final dropped = _pending.values.toList();
     _pending.clear();
-    for (final c in dropped) {
-      c.completeError(const TtsCancelledException());
+    for (final r in dropped) {
+      r.done.completeError(const TtsCancelledException());
     }
   }
 
@@ -139,27 +141,27 @@ class SherpaOnnxTtsEngine implements TtsEngine {
           ready.completeError(StateError(msg['error'] as String? ?? 'TTS init failed'));
         }
         break;
-      case 'result':
-        final id = msg['id'] as int;
-        final c = _pending.remove(id);
-        if (c == null) return;
+      case 'part':
+        final r = _pending[msg['id'] as int];
+        if (r == null) return;
+        final part = TtsPart(
+          TtsAudio(msg['wav'] as Uint8List, 'wav'),
+          chars: msg['chars'] as int,
+          audioMs: msg['audioMs'] as int,
+          genMs: msg['genMs'] as int,
+          remaining: (msg['remaining'] as List).cast<int>(),
+        );
+        if (!kReleaseMode) {
+          debugPrint('[tts] #${msg['id']} ${part.chars} chars: ${part.genMs}ms → '
+              '${part.audioMs}ms audio, ${part.remaining.length} parts left');
+        }
+        r.onPart(part);
+        break;
+      case 'done':
+        final r = _pending.remove(msg['id'] as int);
+        if (r == null) return;
         final err = msg['error'] as String?;
-        if (err != null) {
-          c.completeError(StateError(err));
-          return;
-        }
-        final bytes = msg['wav'] as Uint8List;
-        if (kDebugMode) {
-          final genMs = msg['genMs'] as int;
-          final audioMs = msg['audioMs'] as int;
-          final rtf = audioMs > 0 ? genMs / audioMs : 0.0;
-          debugPrint(
-            '[tts] gen ${genMs}ms → ${(audioMs / 1000).toStringAsFixed(2)}s audio | '
-            'RTF=${rtf.toStringAsFixed(2)} '
-            '${rtf > 0 && rtf < 1 ? "(faster than real-time)" : "(SLOWER than real-time)"}',
-          );
-        }
-        c.complete(TtsAudio(bytes, 'wav'));
+        err == null ? r.done.complete() : r.done.completeError(StateError(err));
         break;
     }
   }
@@ -173,24 +175,44 @@ class SherpaOnnxTtsEngine implements TtsEngine {
   @override
   Future<TtsAudio> synthParagraph({
     required String text,
+    required String paragraphVoice,
+    required String dialogueVoice,
+  }) async {
+    final wavs = <Uint8List>[];
+    await synthParts(
+      text: text,
+      paragraphVoice: paragraphVoice,
+      dialogueVoice: dialogueVoice,
+      onPart: (p) => wavs.add(p.audio.bytes),
+    );
+    return TtsAudio(joinWavs(wavs), 'wav');
+  }
+
+  @override
+  Future<void> synthParts({
+    required String text,
     // Voice ids from the picker (see KokoroVoices). Unknown ids fall back to
     // narratorSid / dialogueSid.
     required String paragraphVoice,
     required String dialogueVoice,
+    required void Function(TtsPart part) onPart,
+    int from = 0,
   }) async {
     await _ensureWorker();
     final id = _nextId++;
-    final completer = Completer<TtsAudio>();
-    _pending[id] = completer;
+    if (!kReleaseMode) debugPrint('[tts] #$id asked, ${text.length} chars from part $from');
+    final request = _Request(onPart);
+    _pending[id] = request;
     _cmdPort!.send(<String, dynamic>{
       'type': 'gen',
       'id': id,
       'text': text,
+      'from': from,
       'narratorSid': KokoroVoices.sidFor(paragraphVoice, fallback: narratorSid),
       'dialogueSid': KokoroVoices.sidFor(dialogueVoice, fallback: dialogueSid),
       'speed': speed,
     });
-    return completer.future;
+    return request.done.future;
   }
 
   @override
@@ -198,8 +220,8 @@ class SherpaOnnxTtsEngine implements TtsEngine {
     _cmdPort?.send(const <String, dynamic>{'type': 'dispose'});
     _isolate?.kill(priority: Isolate.immediate);
     _fromWorker?.close();
-    for (final c in _pending.values) {
-      if (!c.isCompleted) c.completeError(StateError('TTS engine disposed'));
+    for (final r in _pending.values) {
+      if (!r.done.isCompleted) r.done.completeError(StateError('TTS engine disposed'));
     }
     _pending.clear();
     _isolate = null;
@@ -207,6 +229,12 @@ class SherpaOnnxTtsEngine implements TtsEngine {
     _fromWorker = null;
     _ready = null;
   }
+}
+
+class _Request {
+  _Request(this.onPart);
+  final void Function(TtsPart part) onPart;
+  final done = Completer<void>();
 }
 
 // ─────────────────────── Worker isolate ───────────────────────
@@ -260,22 +288,20 @@ void _workerMain(SendPort toMain) {
         final engine = tts;
         if (engine == null) {
           toMain.send(<String, dynamic>{
-            'type': 'result',
+            'type': 'done',
             'id': id,
             'error': 'TTS not initialized',
           });
           return;
         }
         try {
-          final sw = Stopwatch()..start();
-          final segments = DualVoiceSegmenter.segment(message['text'] as String);
-          final chunks = <Float32List>[];
-          var sampleRate = 24000;
-          for (final seg in segments) {
-            final segText = _ensureTerminalPunctuation(seg.text);
+          final pieces = planSpeechPieces(message['text'] as String);
+          for (var i = message['from'] as int; i < pieces.length; i++) {
+            final piece = pieces[i];
+            final sw = Stopwatch()..start();
             final audio = engine.generateWithCallback(
-              text: segText,
-              sid: seg.isDialogue
+              text: _ensureTerminalPunctuation(piece.text),
+              sid: piece.isDialogue
                   ? message['dialogueSid'] as int
                   : message['narratorSid'] as int,
               speed: message['speed'] as double,
@@ -283,27 +309,31 @@ void _workerMain(SendPort toMain) {
               callback: (_) => cancelled() ? 0 : 1,
             );
             if (cancelled()) return;
-            sampleRate = audio.sampleRate;
-            chunks.add(audio.samples);
+            final rate = audio.sampleRate;
+            final last = i == pieces.length - 1;
+            final faded = applyFade(audio.samples, rate,
+                fadeIn: i == 0, fadeOut: last);
+            // 250 ms of silence after the paragraph, so short headings
+            // ("Chapter 16") decay cleanly before the next one starts.
+            final samples = last
+                ? _concat([faded, Float32List((rate * 0.25).round())])
+                : faded;
+            toMain.send(<String, dynamic>{
+              'type': 'part',
+              'id': id,
+              'wav': encodeWavPcm16(samples, rate),
+              'chars': piece.text.length,
+              'genMs': sw.elapsedMilliseconds,
+              'audioMs': rate > 0 ? (samples.length * 1000 / rate).round() : 0,
+              'remaining': [
+                for (final p in pieces.skip(i + 1)) p.text.length,
+              ],
+            });
           }
-          sw.stop();
-          final faded = applyFade(_concat(chunks), sampleRate);
-          // Append a 250ms trailing silence pad so short headings ("Underlord",
-          // "Chapter 16") decay cleanly before the next paragraph starts.
-          final samples = _concat([faded, Float32List((sampleRate * 0.25).round())]);
-          final wav = encodeWavPcm16(samples, sampleRate);
-          final audioMs =
-              sampleRate > 0 ? (samples.length * 1000 / sampleRate).round() : 0;
-          toMain.send(<String, dynamic>{
-            'type': 'result',
-            'id': id,
-            'wav': wav,
-            'genMs': sw.elapsedMilliseconds,
-            'audioMs': audioMs,
-          });
+          toMain.send(<String, dynamic>{'type': 'done', 'id': id});
         } catch (e) {
           toMain.send(<String, dynamic>{
-            'type': 'result',
+            'type': 'done',
             'id': id,
             'error': e.toString(),
           });

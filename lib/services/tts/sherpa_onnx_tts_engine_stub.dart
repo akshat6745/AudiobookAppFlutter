@@ -17,7 +17,7 @@ class TtsModelPaths {
   String get lexicon => '';
 }
 
-class SherpaOnnxTtsEngine implements TtsEngine {
+class SherpaOnnxTtsEngine extends TtsEngine {
   SherpaOnnxTtsEngine({
     required this.paths,
     this.narratorSid = 16,

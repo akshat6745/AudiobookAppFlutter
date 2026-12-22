@@ -127,7 +127,7 @@ class PlaybackPulse extends ChangeNotifier {
     position = _handler.position;
     duration = _handler.duration;
     final env = loudnessCache.lookup(_handler.currentAudioUri);
-    final target = paused ? 0.0 : (env?.at(position) ?? 0.35);
+    final target = paused ? 0.0 : (env?.at(_handler.filePosition) ?? 0.35);
     // Fast attack, slow release: syllables pop, gaps breathe out.
     final k = target > level ? 0.55 : 0.12;
     level += (target - level) * k;

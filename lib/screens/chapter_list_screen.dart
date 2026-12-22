@@ -63,6 +63,10 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
   @override
   void initState() {
     super.initState();
+    // After the page transition: loading the voice uses a lot of CPU.
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) ref.read(audioCacheProvider).warmUp();
+    });
     _scroll.addListener(_persistScrollOffset);
     _loadPage(1);
     // Refresh server-side progress when entering this screen so the

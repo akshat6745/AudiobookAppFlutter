@@ -1,4 +1,15 @@
-class ParagraphAudioData {
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+
+/// A piece of a paragraph's audio on disk (on-device voice only).
+class AudioPart {
+  const AudioPart(this.uri, this.chars, this.ms);
+  final String uri;
+  final int chars;
+  final int ms;
+}
+
+/// Notifies when a part arrives and when loading ends.
+class ParagraphAudioData extends ChangeNotifier {
   final int paragraphIndex;
   final String paragraphText;
   bool audioReceived;
@@ -19,6 +30,36 @@ class ParagraphAudioData {
   })  : createdAt = createdAt ?? DateTime.now(),
         characterCount = paragraphText.length;
 
+  /// The on-device voice delivers a paragraph in parts, in order, and it can
+  /// play before the last one exists. Empty for a paragraph in one file.
+  final List<AudioPart> parts = [];
+
+  /// Characters in each part still to be generated.
+  List<int> partsLeft = const [];
+
+  /// Loading was called off (pause, new voice) rather than failing.
+  bool interrupted = false;
+
+  int get partsMs => parts.fold(0, (n, p) => n + p.ms);
+
+  /// Length of the whole paragraph: exact once every part exists, estimated
+  /// from the speaking rate so far until then. Null without parts.
+  Duration? get partsDuration {
+    if (parts.isEmpty) return null;
+    final ms = partsMs;
+    final chars = parts.fold(0, (n, p) => n + p.chars);
+    final left = partsLeft.fold(0, (n, c) => n + c);
+    return Duration(
+        milliseconds: chars == 0 ? ms : (ms * (chars + left) / chars).round());
+  }
+
+  void changed() => notifyListeners();
+
+  /// Every audio file of this paragraph.
+  Iterable<String> get files =>
+      parts.isNotEmpty ? parts.map((p) => p.uri) : [if (audioUri != null) audioUri!];
+
+  /// All of its audio exists.
   bool get isValid =>
       audioReceived && audioUri != null && audioUri!.isNotEmpty;
 }

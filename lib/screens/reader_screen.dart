@@ -347,27 +347,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       backgroundColor: lumen ? LumenColors.base.withValues(alpha: 0.9) : null,
       appBar: AppBar(
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              widget.novel.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-            ),
-            // Shrinks rather than losing the number ("Chapter ...").
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Chapter ${_chapter.chapterNumber}',
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
+        bottom: _ReaderTitleBar(
+          title: widget.novel.title,
+          chapter: 'Chapter ${_chapter.chapterNumber}',
+          textScaler: MediaQuery.textScalerOf(context),
         ),
         actions: [
           StoryButton(novel: widget.novel),
@@ -387,8 +370,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             allChapters: _localChapters,
             context: context,
           ),
-          // Lumen has the "Back to voice" pill for this.
-          if (hasPlaying && !lumen)
+          if (hasPlaying)
             IconButton(
               tooltip: _followMode
                   ? 'Following playback (tap to stop)'
@@ -912,6 +894,52 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Which book and chapter this is, on a line of its own: beside the icons
+/// neither had room to be read.
+class _ReaderTitleBar extends StatelessWidget implements PreferredSizeWidget {
+  const _ReaderTitleBar({
+    required this.title,
+    required this.chapter,
+    required this.textScaler,
+  });
+
+  final String title;
+  final String chapter;
+  final TextScaler textScaler;
+
+  @override
+  Size get preferredSize => Size.fromHeight(textScaler.scale(16) + 24);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: preferredSize.height,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 16, height: 1.25, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Text(
+              chapter,
+              style: const TextStyle(
+                  fontSize: 15, height: 1.25, color: AppColors.textMuted),
+            ),
+          ],
         ),
       ),
     );
