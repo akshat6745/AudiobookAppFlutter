@@ -508,15 +508,9 @@ class PlaybackCoordinator {
     if (save) await _ref.read(progressProvider.notifier).flush();
     await _handler.stopFromCoordinator();
     _ref.read(audioStateProvider.notifier).reset();
-    // Push an empty widget state so the home-screen widget shows nothing
-    // playing instead of a stale paragraph.
-    AudiobookHomeWidget.updateState(
-      novelTitle: '',
-      chapterTitle: '',
-      paragraphText: '',
-      isPlaying: false,
-      speed: 1.0,
-    );
+    // The home-screen widget shows nothing playing instead of a stale
+    // paragraph; the speed stays, as in the app.
+    _pushWidgetState();
   }
 
   // ---- Callbacks from handler ----

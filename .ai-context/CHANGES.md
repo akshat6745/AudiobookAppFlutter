@@ -5,6 +5,7 @@ Append dated entries when making significant changes. Keep entries terse.
 ---
 
 ## 2026-12-24 — Unattended fixes (audit and full-pass lists)
+- Home-screen widget keeps the chosen speed after a stop, as the app does (`test/home_widget_test.dart` covers the Dart side).
 - Recap: a chapter still loading no longer replaces it; the "a day since you listened" memory is per account.
 - Initials (cover without a picture, profile) use whole letters: a title or user name starting with an emoji broke the page (`test/initials_test.dart`).
 - Long-press menu and quote picture fit a sideways phone and large text; a long quote ends with "…" instead of a half line (`test/passages_ui_test.dart`).
