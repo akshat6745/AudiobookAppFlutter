@@ -5,6 +5,7 @@ Append dated entries when making significant changes. Keep entries terse.
 ---
 
 ## 2026-12-24 — Unattended fixes (audit and full-pass lists)
+- Progress: a retried write first asks the server whether another device wrote later (`_newerElsewhere`); a slow phone clock no longer makes the app drop its own place.
 - Play/pause while the next chapter is fetched pauses, and a second press takes it back (`test/pause_while_fetching_test.dart`, `AudiobookCallbacks.isFetchingChapter`).
 - Library: sort (`librarySortProvider`), filter and clear-search in both looks (`widgets/library_order.dart`).
 - Lamplight book page: the last chapter of a one-page book was stuck behind the mini player (`test/dock_clearance_test.dart` covers all pages, both looks).

@@ -225,6 +225,36 @@ void main() {
       expect(api.rows['wok'], (9, 2));
     });
 
+    test('the retry itself notices a newer write from another device',
+        () async {
+      api.failWrites = 1;
+      await notifier.recordPosition('wok', 3, 8); // phone offline
+      api.writeFromWebsite('wok', 9, 2,
+          at: DateTime.now().toUtc().add(const Duration(seconds: 5)));
+      await notifier.flush(); // back online, before any refresh
+      expect(api.rows['wok'], (9, 2));
+      expect(notifier.state['wok']!.chapter, 9);
+      expect(notifier.hasUnsent('wok'), isFalse);
+      // Listening on here is newer again.
+      api.stamps.clear();
+      await notifier.recordPosition('wok', 9, 4);
+      await notifier.flush();
+      expect(api.rows['wok'], (9, 3));
+    });
+
+    test("a phone clock running slow doesn't drop its own place", () async {
+      await notifier.recordPosition('wok', 3, 7);
+      // By the server's clock, that was written after what follows.
+      api.stamps['wok'] = DateTime.now().toUtc().add(const Duration(hours: 1));
+      api.failWrites = 1;
+      await notifier.recordPosition('wok', 3, 8);
+      await notifier.flush();
+      await notifier.refresh(force: true);
+      await notifier.flush();
+      expect(notifier.state['wok']!.paragraph, 8);
+      expect(api.rows['wok'], (3, 7));
+    });
+
     test('a 4xx is not retried', () async {
       final req = RequestOptions(path: '/user/progress');
       api.failWith = DioException(

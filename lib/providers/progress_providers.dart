@@ -221,10 +221,7 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
   /// write wins and the stale one is dropped instead of retried over it.
   bool _supersededByServer(String slug, ReadingPosition server) {
     if (!_pending.containsKey(slug)) return false;
-    final recorded = _recordedAt[slug];
-    final serverAt = server.updatedAt;
-    if (recorded == null || serverAt == null) return false;
-    if (!serverAt.isAfter(recorded)) return false;
+    if (!_newerElsewhere(slug, _recordedAt[slug], server)) return false;
     _pendingTimers.remove(slug)?.cancel();
     _pending.remove(slug);
     _pendingSendsParagraph.remove(slug);
@@ -233,6 +230,15 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     _restored.remove(slug);
     _forgetUnsent(slug);
     return true;
+  }
+
+  bool _newerElsewhere(
+      String slug, DateTime? recorded, ReadingPosition server) {
+    final serverAt = server.updatedAt;
+    if (recorded == null || serverAt == null) return false;
+    // Still what this device wrote last, whatever the two clocks say.
+    if (server.samePlace(_lastAcked[slug])) return false;
+    return serverAt.isAfter(recorded);
   }
 
   Future<void> refresh({bool force = false}) async {
@@ -395,6 +401,20 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
       if (!mounted) return;
       _inFlight.add(slug);
       try {
+        if (_failures.containsKey(slug)) {
+          // Recorded a while ago: another device may have moved on since.
+          final row = await _api.getNovelProgress(novelSlug: slug);
+          if (!mounted) return;
+          final server = row == null ? null : ReadingPosition.fromServer(row);
+          if (server != null && _newerElsewhere(slug, recordedAt, server)) {
+            _forgetUnsent(slug, recordedAt);
+            if (!_pending.containsKey(slug)) {
+              _failures.remove(slug);
+              state = {...state, slug: server};
+            }
+            return;
+          }
+        }
         final echoed = await _api.saveProgress(
           novelSlug: slug,
           lastChapterRead: pos.chapter,
