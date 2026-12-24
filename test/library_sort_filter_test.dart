@@ -176,7 +176,7 @@ void main() {
         (t) async {
       DioException? error;
       await _open(t, lumen: lumen, load: () async {
-        if (error != null) throw error!;
+        if (error != null) throw error;
         return _books;
       });
       error = DioException(requestOptions: RequestOptions());
