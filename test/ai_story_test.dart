@@ -476,6 +476,71 @@ void main() {
       expect(find.text('fail'), findsOneWidget);
     });
 
+    for (final (screen, keyboard, scale) in [
+      (const Size(800, 360), 200.0, 1.0), // a phone on its side
+      (const Size(800, 360), 200.0, 2.0),
+      (const Size(360, 640), 280.0, 1.0),
+      (const Size(360, 640), 280.0, 2.0),
+    ]) {
+      testWidgets('the question field stays in view while typing at '
+          '${screen.width.round()}x${screen.height.round()}, ${scale}x text', (
+        tester,
+      ) async {
+        tester.view
+          ..physicalSize = screen
+          ..devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        final ai = _FakeAi(
+          freeLeft: 5,
+          cast: CastMember.listFromJson(_castJson),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              progressProvider.overrideWith((_) => _Progress()),
+              aiApiProvider.overrideWithValue(ai),
+            ],
+            child: MaterialApp(
+              theme: buildTheme(),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showStorySheet(context, _novel),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final field = find.byType(TextField);
+        await tester.ensureVisible(field);
+        await tester.tap(field);
+        await tester.pump();
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.enterText(field, 'Who is Vin?');
+        await tester.pump();
+        final box = tester.getRect(field);
+        expect(box.top, greaterThanOrEqualTo(0));
+        expect(box.bottom, lessThanOrEqualTo(screen.height - keyboard));
+        await tester.tap(find.byTooltip('Ask'));
+        await tester.pumpAndSettle();
+        expect(ai.asked.single.$1, 'Who is Vin?');
+        // The rest is back when the keyboard is gone.
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        expect(find.byType(Switch), findsOneWidget);
+        expect(find.byTooltip('Close'), findsOneWidget);
+      });
+    }
+
     testWidgets('cast only: no tabs', (tester) async {
       await pump(
         tester,

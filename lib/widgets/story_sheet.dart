@@ -74,6 +74,16 @@ Color _accent(WidgetRef ref) => ref.watch(lumenEnabledProvider)
     ? ref.watch(currentAccentProvider)
     : AppColors.primary;
 
+/// Too little height for everything around the answers: a phone on its side
+/// with the keyboard open, or with very large text.
+bool _short(BuildContext context) =>
+    MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom <
+    MediaQuery.textScalerOf(context).scale(330);
+
+/// While typing in so little height, only the question field stays.
+bool _onlyFieldFits(BuildContext context) =>
+    _short(context) && MediaQuery.viewInsetsOf(context).bottom > 0;
+
 class StorySheet extends ConsumerWidget {
   const StorySheet({super.key, required this.novel});
 
@@ -108,7 +118,10 @@ class StorySheet extends ConsumerWidget {
     final sheet = Column(
       children: [
         // One row, so the answers keep the screen.
-        Padding(
+        if (_onlyFieldFits(context))
+          const SizedBox.shrink()
+        else
+          Padding(
           padding: const EdgeInsets.fromLTRB(
               AppSpace.md, AppSpace.md, AppSpace.md, 0),
           child: Row(
@@ -198,6 +211,8 @@ class _AskTabState extends ConsumerState<_AskTab>
     final status = ref.watch(aiStatusProvider).valueOrNull;
     final left = status?.freeAsksLeft;
     final needsPro = status?.needsPro ?? false;
+    final short = _short(context);
+    final onlyField = _onlyFieldFits(context);
 
     return Column(
       children: [
@@ -272,7 +287,7 @@ class _AskTabState extends ConsumerState<_AskTab>
           _ProCard(accent: accent, usedToday: left != null)
         else ...[
         // Always before the first question, then only when running low.
-        if (left != null && (turns.isEmpty || left <= 2))
+        if (!short && left != null && (turns.isEmpty || left <= 2))
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpace.sm),
             child: Text(
@@ -282,7 +297,7 @@ class _AskTabState extends ConsumerState<_AskTab>
               style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
             ),
           ),
-        SingleChildScrollView(
+        if (!short) SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
           child: Row(
@@ -316,7 +331,7 @@ class _AskTabState extends ConsumerState<_AskTab>
                   controller: _draft,
                   maxLength: 300,
                   minLines: 1,
-                  maxLines: 4,
+                  maxLines: onlyField ? 1 : 4,
                   textInputAction: TextInputAction.send,
                   onSubmitted: busy ? null : _send,
                   decoration: InputDecoration(
@@ -343,8 +358,8 @@ class _AskTabState extends ConsumerState<_AskTab>
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpace.xs),
-                _SpoilerSwitch(
+                if (!onlyField) const SizedBox(height: AppSpace.xs),
+                if (!onlyField) _SpoilerSwitch(
                   on: spoilers,
                   accent: accent,
                   onChanged: (v) => ref
