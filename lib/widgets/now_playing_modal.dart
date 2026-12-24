@@ -314,10 +314,14 @@ class _ChapterProgress extends ConsumerWidget {
               idx == 0 ? 'Chapter title' : 'Paragraph $idx of ${total - 1}',
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
-            const Spacer(),
-            Text(
-              '~$minutes min left in chapter',
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Text(
+                '~$minutes min left in chapter',
+                textAlign: TextAlign.end,
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
             ),
           ],
         ),
@@ -692,7 +696,10 @@ class _PresetChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: isActive,
+      child: InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: Container(
@@ -726,7 +733,7 @@ class _PresetChip extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

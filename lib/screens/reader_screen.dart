@@ -842,7 +842,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   ],
                 ),
               )
-            : InkWell(
+            : Semantics(
+                button: true,
+                child: InkWell(
                 onTap: () => context.pushReplacement(
                   '/reader',
                   extra: ReaderArgs(
@@ -893,7 +895,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     ],
                   ),
                 ),
-              ),
+              )),
       ),
     );
   }

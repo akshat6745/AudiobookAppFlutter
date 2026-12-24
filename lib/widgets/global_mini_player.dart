@@ -64,7 +64,10 @@ class GlobalMiniPlayer extends ConsumerWidget {
             shadowColor: Colors.black54,
             borderRadius: BorderRadius.circular(AppRadius.card),
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
+            child: Semantics(
+              button: true,
+              hint: 'Opens the player',
+              child: InkWell(
               onTap: () => showNowPlayingModal(context),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -166,7 +169,7 @@ class GlobalMiniPlayer extends ConsumerWidget {
                   ),
                 ],
               ),
-            ),
+            )),
           ),
         ),
       ),

@@ -64,6 +64,7 @@ class LumenChapterTile extends ConsumerWidget {
     final tone = isRead ? LumenColors.muted : LumenColors.ink;
 
     return Semantics(
+      button: true,
       value: isRead
           ? 'Finished'
           : isLastRead

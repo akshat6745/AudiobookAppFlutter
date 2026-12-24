@@ -65,7 +65,10 @@ class PaginationBar extends StatelessWidget {
               onPressed: isLoading ? null : onPrev,
             ),
             Expanded(
-              child: GestureDetector(
+              child: Semantics(
+                button: onJump != null,
+                hint: onJump != null ? 'Go to a page' : null,
+                child: GestureDetector(
                 onTap: onJump,
                 behavior: HitTestBehavior.opaque,
                 child: Center(
@@ -94,7 +97,7 @@ class PaginationBar extends StatelessWidget {
                           ],
                         ),
                 ),
-              ),
+              )),
             ),
             IconButton(
               tooltip: 'Next page',

@@ -136,7 +136,11 @@ class _BookHeaderState extends ConsumerState<BookHeader> {
           ),
           if (description.isNotEmpty) ...[
             const SizedBox(height: AppSpace.lg),
-            InkWell(
+            Semantics(
+              container: true,
+              button: true,
+              hint: _expanded ? 'Shows less' : 'Shows all',
+              child: InkWell(
               borderRadius: BorderRadius.circular(AppSpace.sm),
               onTap: () => setState(() => _expanded = !_expanded),
               child: AnimatedSize(
@@ -156,7 +160,7 @@ class _BookHeaderState extends ConsumerState<BookHeader> {
                   ),
                 ),
               ),
-            ),
+            )),
           ],
           const SizedBox(height: AppSpace.lg),
           FilledButton.icon(

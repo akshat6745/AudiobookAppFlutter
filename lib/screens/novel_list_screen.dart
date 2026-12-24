@@ -587,7 +587,10 @@ class _NovelCard extends StatelessWidget {
             ? BorderSide(color: scheme.primary, width: 1.5)
             : BorderSide.none,
       ),
-      child: InkWell(
+      child: Semantics(
+        button: true,
+        selected: selecting ? selected : null,
+        child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -666,7 +669,7 @@ class _NovelCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -746,7 +749,10 @@ class _ContinueHero extends ConsumerWidget {
         color: AppColors.cardDark,
         borderRadius: BorderRadius.circular(AppRadius.card),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: Semantics(
+          button: true,
+          hint: 'Opens the text',
+          child: InkWell(
           onTap: () => context.push(
             '/reader',
             extra: ReaderArgs(
@@ -830,7 +836,7 @@ class _ContinueHero extends ConsumerWidget {
               ],
             ),
           ),
-        ),
+        )),
       ),
     );
   }

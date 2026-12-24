@@ -28,6 +28,7 @@ class BookCover extends StatelessWidget {
     return Semantics(
       image: true,
       label: 'Cover of $title',
+      excludeSemantics: true, // the initials of a missing cover
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: Stack(

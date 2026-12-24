@@ -87,7 +87,11 @@ class _SpokenTextState extends ConsumerState<SpokenText> {
     });
     return Semantics(
       button: true,
+      // The scrolling text would be read apart from its own button.
+      label: text,
       hint: 'Opens the text',
+      onTap: widget.onTap,
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,

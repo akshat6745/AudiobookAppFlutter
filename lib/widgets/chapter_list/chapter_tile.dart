@@ -106,6 +106,11 @@ class ChapterTile extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
+              tooltip: downloaded
+                  ? 'Downloaded'
+                  : downloading
+                      ? 'Downloading…'
+                      : 'Download chapter ${chapter.chapterNumber}',
               icon: Icon(
                 downloaded
                     ? Icons.check_circle
