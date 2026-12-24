@@ -9,6 +9,7 @@ import '../services/audio_handler.dart';
 import '../services/chapter_api.dart';
 import '../services/novel_api.dart';
 import '../services/offline_content_service.dart';
+import '../services/storage.dart';
 import '../services/tts/hindi_voices.dart';
 import '../widget/audiobook_home_widget.dart';
 import '../services/tts/kokoro_voices.dart';
@@ -31,6 +32,7 @@ class PlaybackCoordinator {
     // Push widget updates whenever the player transitions play/pause —
     // catches MediaSession-driven changes that don't go through this class.
     _playbackSub = _handler.playbackState.listen(_onHandlerPlayback);
+    _restoreSpeed();
   }
 
   final Ref _ref;
@@ -95,7 +97,10 @@ class PlaybackCoordinator {
     );
   }
 
+  bool _disposed = false;
+
   void dispose() {
+    _disposed = true;
     _playbackSub?.cancel();
   }
 
@@ -421,9 +426,26 @@ class PlaybackCoordinator {
     await stop();
   }
 
+  /// The listener has picked a speed since the app started.
+  bool _speedChosen = false;
+
   Future<void> setSpeed(double speed) async {
+    _speedChosen = true;
+    await _applySpeed(speed);
+    await Storage.setString(StorageKeys.playbackSpeed, '$speed');
+  }
+
+  Future<void> _applySpeed(double speed) async {
     await _handler.setSpeed(speed);
+    if (_disposed) return;
     _ref.read(audioStateProvider.notifier).setSpeed(speed);
+  }
+
+  Future<void> _restoreSpeed() async {
+    final saved = double.tryParse(
+        await Storage.getString(StorageKeys.playbackSpeed) ?? '');
+    if (saved == null || _speedChosen || _disposed) return;
+    await _applySpeed(saved);
   }
 
   Future<void> playNext() async {
@@ -534,5 +556,9 @@ String nowPlayingLabel(Chapter? c) {
 final playbackErrorProvider = StateProvider<int>((_) => 0);
 
 final playbackCoordinatorProvider = Provider<PlaybackCoordinator>(
-  (ref) => PlaybackCoordinator(ref),
+  (ref) {
+    final playback = PlaybackCoordinator(ref);
+    ref.onDispose(playback.dispose);
+    return playback;
+  },
 );

@@ -113,7 +113,8 @@ class AudioStateNotifier extends StateNotifier<AudioState> {
     );
   }
 
-  void reset() => state = const AudioState();
+  /// Nothing loaded. The speed stays: the player keeps it too.
+  void reset() => state = AudioState(playbackSpeed: state.playbackSpeed);
 }
 
 final audioStateProvider =
