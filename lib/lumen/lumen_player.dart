@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -200,8 +201,7 @@ class LumenPlayer extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          _Options(
                             children: [
                               _Option(
                                 icon: Icons.speed_rounded,
@@ -326,6 +326,34 @@ class _SleepOptionState extends ConsumerState<_SleepOption> {
   }
 }
 
+/// Four across, or two by two when large text would cut them off.
+class _Options extends StatelessWidget {
+  const _Options({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      // "Ch. end", the longest value besides voice names, at 15 px; 16 is
+      // the space around it.
+      final needed = MediaQuery.textScalerOf(context).scale(54) + 16;
+      final across = box.maxWidth / children.length >= needed ? 4 : 2;
+      return Column(
+        children: [
+          for (final (i, row) in children.slices(across).indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: row,
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
 class _Option extends StatelessWidget {
   const _Option({
     required this.icon,
@@ -362,14 +390,17 @@ class _Option extends StatelessWidget {
                 children: [
                   Icon(icon, size: 20, color: LumenColors.text),
                   const SizedBox(height: 6),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: LumenColors.ink,
+                  // A long voice name gets smaller, not cut off.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: LumenColors.ink,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 2),

@@ -483,7 +483,12 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
         valueListenable: bottomPlayerHeight,
         builder: (context, player, _) =>
             _body(position, downloadItems,
-                bottomPadding: _totalPages > 1 || !lumen ? 8 : player + 8),
+                bottomPadding: _totalPages > 1
+                    ? 8
+                    : 8 +
+                        (player > 0
+                            ? player
+                            : MediaQuery.paddingOf(context).bottom)),
       ),
     );
     if (!lumen) return page;
