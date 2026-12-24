@@ -9,6 +9,7 @@ Append dated entries when making significant changes. Keep entries terse.
 - Lamplight book page: the last chapter of a one-page book was stuck behind the mini player (`test/dock_clearance_test.dart` covers all pages, both looks).
 - Lumen player: the four options go two by two at large text sizes; long voice names shrink (`test/large_text_test.dart`, real Roboto).
 - Playback speed survives stop and restart (`StorageKeys.playbackSpeed`, restored by `PlaybackCoordinator`).
+- Online voice: a request may stay silent for 2 min (was 30 s, dio's default); pressing play still restarts it after 20 s.
 
 ## 2026-12-22 — 1.2.1: break-test fixes
 - Sign-out: `AuthNotifier.onSignOut` (set in `main.dart`) saves the position, then stops playback, before the token goes. `ProgressNotifier` sends nothing once disposed. Ask and its spoiler switch are per account.

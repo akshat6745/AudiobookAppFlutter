@@ -17,6 +17,11 @@ class TtsApi {
         .toList(growable: false);
   }
 
+  /// The server may send nothing until a long paragraph is finished, and it
+  /// may have to wait its turn there first. `AudioCacheManager` cancels a
+  /// frozen request before this.
+  static const receiveTimeout = Duration(minutes: 3);
+
   /// Convert a single paragraph to an MP3 (dual voice).
   Future<Uint8List> convertDualVoice({
     required String text,
@@ -35,7 +40,10 @@ class TtsApi {
         'paragraphVoice': paragraphVoice,
         'dialogueVoice': dialogueVoice,
       },
-      options: Options(responseType: ResponseType.bytes),
+      options: Options(
+        responseType: ResponseType.bytes,
+        receiveTimeout: receiveTimeout,
+      ),
     );
     return Uint8List.fromList(res.data ?? const []);
   }

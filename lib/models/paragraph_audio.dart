@@ -94,6 +94,8 @@ class AudioCacheConfig {
   final Duration stallRestart;
 
   /// No audio received for this long: the request is cancelled as frozen.
+  /// Long, because the server may send nothing until the whole paragraph is
+  /// ready.
   final Duration stallCancel;
 
   /// Online voice: at most this many paragraphs ahead. The server limits
@@ -103,7 +105,7 @@ class AudioCacheConfig {
   const AudioCacheConfig({
     this.maxParagraphsAhead = 20,
     this.stallRestart = const Duration(seconds: 20),
-    this.stallCancel = const Duration(seconds: 45),
+    this.stallCancel = const Duration(minutes: 2),
     this.preloadCharacterThreshold = 8000,
     this.onDevicePreloadCharacters = 2500,
     this.onDevicePauseGrace = const Duration(seconds: 5),
