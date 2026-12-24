@@ -24,6 +24,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Handler extends Fake implements AudiobookHandler {
   final played = <String>[];
+
+  /// Runs while a chapter is loaded but not yet playing.
+  void Function()? onMetadata;
+  @override
+  Future<void> pauseForTransition() async {}
+  @override
+  void setParagraphs(List<String> paragraphs) {}
+  @override
+  Future<void> setMetadata(
+          {required String novelName,
+          required String chapterTitle,
+          String? artworkUri}) async =>
+      onMetadata?.call();
   @override
   bool wantsPlayback = false;
   @override
@@ -104,6 +117,29 @@ void main() {
       ..lastLoadFailed = true;
     await playback.onAudioSourceChanged();
     expect(h.played, ['three', 'three']);
+  });
+
+  test('a new chapter never keeps the old paragraph number', () async {
+    final h = _Handler();
+    final c = container(h);
+    c.read(audioStateProvider.notifier)
+      ..loadChapter(
+          novel: _novel, chapter: _ch(1), content: List.filled(60, 'x'))
+      ..setCurrentIndex(57);
+    int? whileLoading = -1;
+    h.onMetadata =
+        () => whileLoading = c.read(audioStateProvider).currentIndex;
+    await c.read(playbackCoordinatorProvider).playChapterParagraph(
+        novel: _novel,
+        chapter: _ch(2),
+        paragraphIndex: 2,
+        content: ['one', 'two', 'three']);
+    expect(whileLoading, 2);
+    expect(h.played, ['two']);
+    // Loaded without a place to start: nothing is highlighted.
+    c.read(audioStateProvider.notifier).loadChapter(
+        novel: _novel, chapter: _ch(3), content: ['a', 'b', 'c']);
+    expect(c.read(audioStateProvider).currentIndex, isNull);
   });
 
   Future<void> openReader(

@@ -129,7 +129,8 @@ class PlaybackCoordinator {
     );
     _ref
         .read(audioStateProvider.notifier)
-        .loadChapter(novel: novel, chapter: recapChapter, content: lines);
+        .loadChapter(
+            novel: novel, chapter: recapChapter, content: lines, startIndex: 0);
     _recapResume =
         (novel: novel, chapter: resumeChapter, paragraph: resumeParagraph);
     // A recap is always synthesized, never streamed from recorded chapter
@@ -167,6 +168,9 @@ class PlaybackCoordinator {
   /// returns early without resetting `currentIndex` so an in-progress
   /// playback keeps its highlight.
   ///
+  /// [startParagraph] is where playback will begin (here with [autoPlay], or
+  /// by the caller); it is highlighted from the moment the chapter appears.
+  ///
   /// Returns false when a newer load replaced this one while it was
   /// fetching: the last tap wins, whatever order the network answers in.
   Future<bool> loadChapter({
@@ -174,6 +178,7 @@ class PlaybackCoordinator {
     required Chapter chapter,
     List<String>? initialContent,
     bool autoPlay = false,
+    int startParagraph = 0,
   }) async {
     // Loading a real chapter (tap elsewhere, Resume) ends a recap early.
     _recapResume = null;
@@ -235,7 +240,11 @@ class PlaybackCoordinator {
 
       _ref
           .read(audioStateProvider.notifier)
-          .loadChapter(novel: novel, chapter: chapter, content: prepared);
+          .loadChapter(
+              novel: novel,
+              chapter: chapter,
+              content: prepared,
+              startIndex: startParagraph);
 
       // Voice casting: switch to this book's remembered voices before any
       // audio is generated (after the audio state names the new novel, so
@@ -259,7 +268,7 @@ class PlaybackCoordinator {
     _pushWidgetState();
 
     if (autoPlay && prepared.isNotEmpty) {
-      await playParagraph(0);
+      await playParagraph(startParagraph);
     }
     return true;
   }
@@ -278,7 +287,10 @@ class PlaybackCoordinator {
     List<String>? content,
   }) async {
     final loaded = await loadChapter(
-        novel: novel, chapter: chapter, initialContent: content);
+        novel: novel,
+        chapter: chapter,
+        initialContent: content,
+        startParagraph: paragraphIndex);
     if (loaded) await playParagraph(paragraphIndex);
   }
 

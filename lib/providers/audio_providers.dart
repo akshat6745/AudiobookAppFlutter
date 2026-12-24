@@ -85,22 +85,31 @@ class AudioStateNotifier extends StateNotifier<AudioState> {
 
   void setIsLoading(bool value) => state = state.copyWith(isLoading: value);
 
-  void setCurrentIndex(int? index) =>
+  void setCurrentIndex(int index) =>
       state = state.copyWith(currentIndex: index);
 
   void setSpeed(double s) => state = state.copyWith(playbackSpeed: s);
 
+  /// [startIndex] is the paragraph about to play, so the previous chapter's
+  /// index never points into the new text.
   void loadChapter({
     required Novel novel,
     required Chapter chapter,
     required List<String> content,
+    int? startIndex,
   }) {
-    state = state.copyWith(
+    // Not copyWith: that cannot clear the index.
+    state = AudioState(
+      isLoading: state.isLoading,
+      currentIndex: startIndex != null &&
+              startIndex >= 0 &&
+              startIndex < content.length
+          ? startIndex
+          : null,
       novel: novel,
       chapter: chapter,
       content: content,
-      currentIndex: null,
-      isPlaying: false,
+      playbackSpeed: state.playbackSpeed,
     );
   }
 
