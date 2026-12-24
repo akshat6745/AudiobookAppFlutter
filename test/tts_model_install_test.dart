@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -27,7 +28,7 @@ void main() {
     for (final MapEntry(:key, :value) in files.entries) {
       a.addFile(ArchiveFile('kokoro-x/$key', value.length, value.codeUnits));
     }
-    return GZipEncoder().encode(TarEncoder().encode(a))!;
+    return BZip2Encoder().encode(TarEncoder().encode(a));
   }
 
   setUp(() async {
@@ -44,7 +45,7 @@ void main() {
       await r.response.close();
     });
     manager = TtsModelManager(
-      archiveUrl: 'http://127.0.0.1:${server.port}/kokoro-x.tar.gz',
+      archiveUrl: 'http://127.0.0.1:${server.port}/kokoro-x.tar.bz2',
       subdir: 'kokoro',
       modelDirName: 'kokoro-x',
       prefsKey: 'key',
@@ -110,5 +111,45 @@ void main() {
     await expectLater(manager.downloadAndInstall(), throwsA(anything));
     expect(await manager.installedPaths(), isNull);
     expect(Directory('${base.path}/kokoro-x').existsSync(), isFalse);
+  });
+
+  test('whole, damaged and cut short', () async {
+    final whole = pack(_files);
+    archive = whole;
+    final paths = await manager.downloadAndInstall();
+    for (final MapEntry(:key, :value) in _files.entries) {
+      expect(File('${paths.modelDir}/$key').readAsStringSync(), value);
+    }
+    expect([for (final e in base.listSync()) e.path], [paths.modelDir]);
+    await manager.delete();
+
+    for (final bad in [
+      whole.sublist(0, whole.length ~/ 2),
+      whole.sublist(0, 20),
+      [...whole.sublist(0, 60), 255, 255, ...whole.sublist(62)],
+      utf8.encode('<html>Sign in to this Wi-Fi</html>'),
+    ]) {
+      archive = bad;
+      await expectLater(manager.downloadAndInstall(), throwsA(anything));
+      expect(await manager.installedPaths(), isNull);
+    }
+  });
+
+  test('unpacking needs little memory, however big the voice is', () async {
+    const size = 200 << 20;
+    // `tar | bzip2` of a voice whose model.onnx is 200 MB of zeros.
+    archive = base64.decode(
+        'QlpoOTFBWSZTWZrUTssFfj7dgMmQQAP/gADCfq/fQAQIMAD4Aw0MmQMjEGJk0NMGGhkyBk'
+        'YgxMmhpgRSSeinlH6gT0h6jam1PU2p6anS3t31pzh9E2VFEVUSjCXAqCiqiXl9l8mUb0LU'
+        'i+I5RUnkKgoqokK0x8b0/krTIzNE10j4PZLQog8kgBMjtGVBJwJNOiR2lUkjFhZ9Mq0wT5'
+        'mJOQVJXOKRKBmkWSsLQlCn3gYEJ3PzTMw28FfXXzNCzXElpdDJOFlKG7dbmnjvz4JzhMzg'
+        'lyXXQbJ+8qyxON2yTqt4pT3BAUVUT/MUFZJlNZDgni3wFfjkAAwAAACCAAMIBNRkKgJakK'
+        'gJcxQVkmU1kOCeLfAV+OQADAAAAIIAAwgE1GQqAlqQqAlzFBWSZTWQ4J4t8BX45AAMAAAA'
+        'ggADCATUZCoCWpCoCXMUFZJlNZrZuA4wDISkAgwAAAIAAIIAAwzAUppiRBFsSRBF4u5Ipw'
+        'oSCpSGjAA=');
+    final before = ProcessInfo.maxRss;
+    final paths = await manager.downloadAndInstall();
+    expect(File(paths.kokoroModel).lengthSync(), size);
+    expect((ProcessInfo.maxRss - before) >> 20, lessThan(size >> 21));
   });
 }

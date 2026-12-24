@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
@@ -18,10 +18,6 @@ import 'sherpa_engine.dart' show TtsModelPaths;
 /// It is fetched once, extracted into the app documents dir, and the resolved
 /// directory (the one holding `model.onnx`) is remembered so later launches use
 /// it fully offline.
-///
-/// NOTE (POC): extraction currently reads the whole archive into memory. Fine
-/// on a flagship for the ~300 MB Kokoro model; switch to streaming extraction
-/// before shipping to low-memory devices.
 class TtsModelManager {
   TtsModelManager({
     required this.archiveUrl,
@@ -146,16 +142,12 @@ class TtsModelManager {
     final unpacking = Directory(p.join(base.path, _unpackingName));
     if (unpacking.existsSync()) unpacking.deleteSync(recursive: true);
     unpacking.createSync();
-    final unpacked = await _extract(archivePath, unpacking);
+    final paths = TtsModelPaths(p.join(base.path, modelDirName));
+    final unpacked = await _extract(archivePath, unpacking, paths.modelDir);
     if (!_hasFiles(TtsModelPaths(unpacked))) {
       throw StateError('Model archive is missing files');
     }
 
-    final paths = TtsModelPaths(p.join(base.path, modelDirName));
-    final old = Directory(paths.modelDir);
-    if (old.existsSync()) old.deleteSync(recursive: true);
-    // Before the move: an archive beside the voice says it is incomplete.
-    File(archivePath).deleteSync();
     Directory(unpacked).renameSync(paths.modelDir);
 
     await Storage.setString(prefsKey, paths.modelDir);
@@ -176,16 +168,16 @@ class TtsModelManager {
     }
   }
 
-  /// Extract a `.tar.bz2` / `.tar.gz` into [targetBase]. The bz2/tar decode is
+  /// Extract a `.tar.bz2` into [targetBase]. The bz2/tar decode is
   /// CPU-heavy and synchronous, so it runs in a **background isolate** — doing
   /// it on the main isolate blocked the UI thread long enough to ANR-crash the
   /// app right when the (large) download finished. Returns the directory
   /// containing `model.onnx`.
-  Future<String> _extract(String archivePath, Directory targetBase) {
-    final isGzip = archiveUrl.endsWith('.gz');
+  Future<String> _extract(
+      String archivePath, Directory targetBase, String oldModel) {
     final basePath = targetBase.path;
     return Isolate.run(
-      () => _extractArchiveSync(archivePath, basePath, isGzip),
+      () => _extractArchiveSync(archivePath, basePath, oldModel),
     );
   }
 
@@ -202,34 +194,59 @@ class TtsModelManager {
 
 /// Synchronous archive extraction, run in a background isolate via
 /// [Isolate.run] so the CPU-heavy bz2/tar decode never blocks the UI thread.
+/// Goes through files, a piece at a time: the unpacked voice is far bigger than
+/// what a cheap phone lets one app keep in memory. To save disk space the
+/// archive is deleted halfway, and [oldModel] just before it: an archive
+/// beside a voice is what says that voice is incomplete.
 /// Guards against path-traversal (zip-slip). Returns the directory that
 /// contains `model.onnx`.
 String _extractArchiveSync(
   String archivePath,
   String targetBasePath,
-  bool isGzip,
+  String oldModel,
 ) {
-  final raw = File(archivePath).readAsBytesSync();
-  final List<int> tarBytes =
-      isGzip ? GZipDecoder().decodeBytes(raw) : BZip2Decoder().decodeBytes(raw);
-  final archive = TarDecoder().decodeBytes(tarBytes);
+  final tarPath = p.join(targetBasePath, 'voice.tar');
+  final packed = InputFileStream(archivePath);
+  final unpacked = OutputFileStream(tarPath);
+  try {
+    BZip2Decoder().decodeStream(packed, unpacked);
+  } finally {
+    packed.closeSync();
+    unpacked.closeSync();
+  }
+  final old = Directory(oldModel);
+  if (old.existsSync()) old.deleteSync(recursive: true);
+  File(archivePath).deleteSync();
 
   String? modelDir;
-  for (final entry in archive) {
-    final outPath = p.normalize(p.join(targetBasePath, entry.name));
-    if (!p.isWithin(targetBasePath, outPath)) continue;
+  final tar = InputFileStream(tarPath);
+  try {
+    final decoder = TarDecoder()..decodeBuffer(tar);
+    for (final entry in decoder.files) {
+      final outPath = p.normalize(p.join(targetBasePath, entry.filename));
+      if (!p.isWithin(targetBasePath, outPath)) continue;
 
-    if (entry.isFile) {
-      final f = File(outPath);
-      f.parent.createSync(recursive: true);
-      f.writeAsBytesSync(entry.content as List<int>);
-      if (p.basename(outPath) == 'model.onnx') {
-        modelDir = f.parent.path;
+      if (entry.isFile) {
+        final content = entry.rawContent!;
+        if (content.length != entry.fileSize) {
+          throw StateError('Model archive is cut short');
+        }
+        File(outPath).parent.createSync(recursive: true);
+        final out = OutputFileStream(outPath);
+        try {
+          out.writeInputStream(content);
+        } finally {
+          out.closeSync();
+        }
+        if (p.basename(outPath) == 'model.onnx') modelDir = p.dirname(outPath);
+      } else {
+        Directory(outPath).createSync(recursive: true);
       }
-    } else {
-      Directory(outPath).createSync(recursive: true);
     }
+  } finally {
+    tar.closeSync();
   }
+  File(tarPath).deleteSync();
 
   if (modelDir == null) {
     throw StateError('Model archive did not contain model.onnx');
