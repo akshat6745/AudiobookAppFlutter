@@ -17,6 +17,7 @@ Append dated entries when making significant changes. Keep entries terse.
 - A pause while the next chapter is fetched (sleep timer, headphones) stays a pause (`test/chapter_change_test.dart`).
 - A replaced chapter load that fails late no longer pauses the chapter chosen meanwhile.
 - Recap: if the chapter after it cannot be fetched, say so and let play retry it (play used to jump to chapter 1 and save that place).
+- Returning to the app after listening offline keeps the paused player (`test/session_after_return_test.dart`).
 
 ## 2026-12-22 — 1.2.1: break-test fixes
 - Sign-out: `AuthNotifier.onSignOut` (set in `main.dart`) saves the position, then stops playback, before the token goes. `ProgressNotifier` sends nothing once disposed. Ask and its spoiler switch are per account.

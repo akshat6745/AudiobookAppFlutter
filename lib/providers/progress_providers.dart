@@ -113,6 +113,10 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
 
   ReadingPosition? lastAckedFromThisDevice(String slug) => _lastAcked[slug];
 
+  /// The position shown for [slug] is this device's own; the server doesn't
+  /// have it yet.
+  bool hasUnsent(String slug) => _unsent.containsKey(slug);
+
   /// Device time (UTC) each pending position was recorded.
   final Map<String, DateTime> _recordedAt = {};
 

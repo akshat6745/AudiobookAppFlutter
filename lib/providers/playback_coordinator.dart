@@ -425,6 +425,8 @@ class PlaybackCoordinator {
     if (novel == null || s.currentIndex == null) return;
     if (_handler.wantsPlayback) return; // actively listening here
     final progress = _ref.read(progressProvider.notifier);
+    // Listened on offline: the position below is ours, nobody moved it.
+    if (progress.hasUnsent(novel.slug)) return;
     final server = _ref.read(progressProvider)[novel.slug];
     final mine = progress.lastAckedFromThisDevice(novel.slug);
     if (server == null || mine == null) return;
