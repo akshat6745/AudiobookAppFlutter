@@ -150,4 +150,14 @@ void main() {
     await answer(6);
     expect(h.played.last, 'Chapter 6: T6');
   });
+
+  test('a late failure does not stop the chapter chosen meanwhile', () async {
+    await reachEndOf5();
+    await playback.playChapterParagraph(
+        novel: _novel, chapter: _ch(9), paragraphIndex: 1, content: ['nine']);
+    await fail(6);
+    expect(h.played, ['nine']);
+    expect(h.wantsPlayback, isTrue);
+    expect(c.read(playbackErrorProvider), 0);
+  });
 }

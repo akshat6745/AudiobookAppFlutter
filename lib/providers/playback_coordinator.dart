@@ -213,7 +213,14 @@ class PlaybackCoordinator {
       if (initialContent != null) {
         content = initialContent;
       } else {
-        final resolved = await _resolveContent(novel, chapter);
+        final ChapterContent resolved;
+        try {
+          resolved = await _resolveContent(novel, chapter);
+        } catch (_) {
+          // Replaced meanwhile: its failure concerns nobody any more.
+          if (load != _loadSeq) return false;
+          rethrow;
+        }
         if (load != _loadSeq) return false;
         if (stillWanted != null && !stillWanted()) return false;
         content = resolved.content;
