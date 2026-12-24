@@ -574,28 +574,26 @@ class AudioCacheManager {
         playbackIndex: index,
       );
       if (gen != _generation) return;
-      if (bytes == null) {
-        throw StateError(
-          'AudioCacheManager: recorded audio missing for paragraph $index',
-        );
-      }
-      if (kIsWeb) {
-        entry.audioUri = 'data:audio/ogg;base64,${base64Encode(bytes)}';
-      } else {
-        final cachePath = await _ttsCachePath(index, 'ogg');
-        await File(cachePath).writeAsBytes(bytes);
-        if (gen != _generation) {
-          try {
-            await File(cachePath).delete();
-          } catch (_) {}
-          return;
+      // No recording of this paragraph: the generated voice reads it below.
+      if (bytes != null) {
+        if (kIsWeb) {
+          entry.audioUri = 'data:audio/ogg;base64,${base64Encode(bytes)}';
+        } else {
+          final cachePath = await _ttsCachePath(index, 'ogg');
+          await File(cachePath).writeAsBytes(bytes);
+          if (gen != _generation) {
+            try {
+              await File(cachePath).delete();
+            } catch (_) {}
+            return;
+          }
+          entry.audioUri = cachePath;
         }
-        entry.audioUri = cachePath;
+        entry.audioReceived = true;
+        entry.isLoading = false;
+        _cache[key] = entry;
+        return;
       }
-      entry.audioReceived = true;
-      entry.isLoading = false;
-      _cache[key] = entry;
-      return;
     }
 
     // 1. Offline-first lookup (file system only available on mobile/desktop).

@@ -5,6 +5,7 @@ Append dated entries when making significant changes. Keep entries terse.
 ---
 
 ## 2026-12-24 — Unattended fixes (audit and full-pass lists)
+- Recorded audio: a paragraph without a recording (404, not Opus) is read by the generated voice instead of stopping the book (`test/recorded_audio_missing_test.dart`).
 - Progress: a retried write first asks the server whether another device wrote later (`_newerElsewhere`); a slow phone clock no longer makes the app drop its own place.
 - Play/pause while the next chapter is fetched pauses, and a second press takes it back (`test/pause_while_fetching_test.dart`, `AudiobookCallbacks.isFetchingChapter`).
 - Library: sort (`librarySortProvider`), filter and clear-search in both looks (`widgets/library_order.dart`).

@@ -198,6 +198,8 @@ class SavedChapterAudio {
   }
 
   /// Downloads one stored Opus file. [playbackIndex] 0 is the title.
+  /// Null when there is none; throws when the server can't be reached or
+  /// fails, so the caller can try again.
   Future<List<int>?> downloadParagraph({
     required String novel,
     required int chapter,
@@ -225,7 +227,8 @@ class SavedChapterAudio {
       if (bytes == null || bytes.length < 4) return null;
       if (String.fromCharCodes(bytes.take(4)) != 'OggS') return null;
       return bytes;
-    } on DioException {
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
       return null;
     }
   }
