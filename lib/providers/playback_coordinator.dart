@@ -128,6 +128,7 @@ class PlaybackCoordinator {
     required int resumeParagraph,
   }) async {
     if (lines.isEmpty) return;
+    _loadSeq++; // a chapter still loading must not replace the recap
     await _handler.pauseForTransition();
     final recapChapter = Chapter(
       chapterNumber: recapChapterNumber,

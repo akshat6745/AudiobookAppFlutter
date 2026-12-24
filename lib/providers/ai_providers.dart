@@ -16,12 +16,16 @@ final aiApiProvider = Provider<AiApi>((_) => aiApi);
 /// gap would vanish the moment the listener presses play and the full
 /// player could never offer the recap. Cleared when the app returns to the
 /// foreground (main.dart) so a long-lived process doesn't keep an old gap.
-final recapSessionStampsProvider = Provider<Map<String, DateTime>>(
-  (_) => <String, DateTime>{},
-);
+final recapSessionStampsProvider = Provider<Map<String, DateTime>>((ref) {
+  ref.watch(authProvider.select((s) => s.user)); // each account its own
+  return <String, DateTime>{};
+});
 
 /// Books whose recap was played (or dismissed) this session.
-final recapPlayedProvider = StateProvider<Set<String>>((_) => const {});
+final recapPlayedProvider = StateProvider<Set<String>>((ref) {
+  ref.watch(authProvider.select((s) => s.user)); // each account its own
+  return const {};
+});
 
 /// Pure rule, for tests: offer the recap after a gap of [recapGap].
 bool recapDue(DateTime? lastListen, DateTime now) =>
@@ -31,7 +35,7 @@ bool recapDue(DateTime? lastListen, DateTime now) =>
 final recapDueProvider = Provider.family<bool, String>((ref, slug) {
   if (ref.watch(recapPlayedProvider).contains(slug)) return false;
   final at = ref.watch(progressProvider.select((m) => m[slug]?.updatedAt));
-  final stamps = ref.read(recapSessionStampsProvider);
+  final stamps = ref.watch(recapSessionStampsProvider);
   if (at != null) stamps.putIfAbsent(slug, () => at);
   return recapDue(stamps[slug], DateTime.now());
 });

@@ -161,6 +161,21 @@ void main() {
     expect(c.read(playbackErrorProvider), 0);
   });
 
+  test('a recap started while a chapter loads is not cut off by it', () async {
+    unawaited(playback.playChapterParagraph(
+        novel: _novel, chapter: _ch(40), paragraphIndex: 1));
+    await settle();
+    expect(asked.keys, [40]);
+    await playback.playRecap(
+        novel: _novel,
+        lines: ['Previously'],
+        resumeChapter: _ch(40),
+        resumeParagraph: 1);
+    await answer(40);
+    expect(h.played, ['Previously']);
+    expect(playback.isPlayingRecap, isTrue);
+  });
+
   group('after a recap', () {
     Future<void> finishRecap() async {
       await playback.playRecap(

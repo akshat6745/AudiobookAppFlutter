@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:audiobook_app/providers/ai_providers.dart';
+import 'package:audiobook_app/providers/auth_providers.dart';
 import 'package:audiobook_app/providers/progress_providers.dart';
 import 'package:audiobook_app/services/ai_api.dart';
 import 'package:dio/dio.dart';
@@ -46,6 +47,11 @@ const _recapJson = {
 class _Progress extends ProgressNotifier {
   _Progress() : super(null);
   void put(String slug, ReadingPosition p) => state = {...state, slug: p};
+}
+
+class _Auth extends AuthNotifier {
+  _Auth() : super(initialUser: 'first');
+  void become(String user) => state = AuthState(user: user);
 }
 
 class _FakeAi extends AiApi {
@@ -188,6 +194,26 @@ void main() {
       expect(c.read(recapDueProvider('book')), isTrue);
       c.read(recapPlayedProvider.notifier).update((s) => {...s, 'book'});
       expect(c.read(recapDueProvider('book')), isFalse);
+    });
+
+    test('the gap and "played" belong to one account', () async {
+      final auth = _Auth();
+      progress = _Progress();
+      c = ProviderContainer(overrides: [
+        authProvider.overrideWith((_) => auth),
+        progressProvider.overrideWith((_) => progress),
+        aiApiProvider.overrideWithValue(_FakeAi(recap)),
+      ]);
+      addTearDown(c.dispose);
+      progress.put('book', ReadingPosition(chapter: 5, updatedAt: old));
+      progress.put('other', ReadingPosition(chapter: 5, updatedAt: old));
+      expect(c.read(recapDueProvider('book')), isTrue);
+      c.read(recapPlayedProvider.notifier).update((s) => {...s, 'other'});
+      expect(c.read(recapDueProvider('other')), isFalse);
+      auth.become('second'); // who listened to the first a minute ago
+      progress.put('book', ReadingPosition(chapter: 5, updatedAt: DateTime.now()));
+      expect(c.read(recapDueProvider('book')), isFalse);
+      expect(c.read(recapDueProvider('other')), isTrue);
     });
   });
 }
