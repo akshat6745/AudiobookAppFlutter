@@ -48,7 +48,7 @@ void main() {
       ],
       child: const MaterialApp(home: Scaffold(body: ProfileScreen())),
     ));
-    await t.pump();
+    await t.pump(const Duration(milliseconds: 100)); // requests fail
     expect(t.takeException(), isNull);
     expect(find.text('🔥'), findsOneWidget);
   });
