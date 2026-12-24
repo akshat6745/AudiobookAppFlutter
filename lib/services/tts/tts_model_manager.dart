@@ -115,6 +115,17 @@ class TtsModelManager {
 
     final base = await _baseDir();
     final archivePath = p.join(base.path, _archiveName);
+    final paths = TtsModelPaths(p.join(base.path, modelDirName));
+
+    // What an unfinished attempt left, before the download needs the room.
+    // An incomplete voice also has to go before its archive does: dio deletes
+    // that when a download breaks off, and the voice would look complete.
+    final unpacking = Directory(p.join(base.path, _unpackingName));
+    if (unpacking.existsSync()) unpacking.deleteSync(recursive: true);
+    final incomplete = Directory(paths.modelDir);
+    if (!_isComplete(paths) && incomplete.existsSync()) {
+      incomplete.deleteSync(recursive: true);
+    }
 
     final dio = Dio();
     // DEBUG-ONLY: on TLS-inspecting networks (corporate proxy / Zero Trust) the
@@ -139,16 +150,20 @@ class TtsModelManager {
     onExtracting?.call();
     // Unpacked aside and moved into place in one step at the end, so a voice
     // in its folder is always whole, whenever the app is closed.
-    final unpacking = Directory(p.join(base.path, _unpackingName));
-    if (unpacking.existsSync()) unpacking.deleteSync(recursive: true);
     unpacking.createSync();
-    final paths = TtsModelPaths(p.join(base.path, modelDirName));
-    final unpacked = await _extract(archivePath, unpacking, paths.modelDir);
-    if (!_hasFiles(TtsModelPaths(unpacked))) {
-      throw StateError('Model archive is missing files');
+    try {
+      final unpacked = await _extract(archivePath, unpacking, paths.modelDir);
+      if (!_hasFiles(TtsModelPaths(unpacked))) {
+        throw StateError('Model archive is missing files');
+      }
+      Directory(unpacked).renameSync(paths.modelDir);
+    } catch (_) {
+      // Hundreds of megabytes that nobody would find.
+      try {
+        unpacking.deleteSync(recursive: true);
+      } catch (_) {}
+      rethrow;
     }
-
-    Directory(unpacked).renameSync(paths.modelDir);
 
     await Storage.setString(prefsKey, paths.modelDir);
     // Reclaim space from any previously-installed (older) model.

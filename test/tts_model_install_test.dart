@@ -20,6 +20,12 @@ void main() {
   late Directory docs;
   late HttpServer server;
   late List<int> archive;
+
+  /// The connection is lost before the last byte.
+  late bool cutOff;
+
+  /// Looks at the phone's files when the download is asked for.
+  void Function()? onRequest;
   late TtsModelManager manager;
   late Directory base;
 
@@ -40,7 +46,18 @@ void main() {
         const MethodChannel('plugins.flutter.io/path_provider'),
         (_) async => docs.path);
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    cutOff = false;
+    onRequest = null;
     server.listen((r) async {
+      onRequest?.call();
+      if (cutOff) {
+        r.response.contentLength = archive.length + 100;
+        final socket = await r.response.detachSocket();
+        socket.add(archive);
+        await socket.flush();
+        socket.destroy();
+        return;
+      }
       r.response.add(archive);
       await r.response.close();
     });
@@ -74,6 +91,26 @@ void main() {
     // An older version may already have taken it for complete.
     await Storage.setString('key', '${base.path}/kokoro-x');
     expect(await manager.installedPaths(), isNull);
+  });
+
+  test('nor after a download that breaks off', () async {
+    halfUnpacked();
+    archive = pack(_files);
+    cutOff = true;
+    await expectLater(manager.downloadAndInstall(), throwsA(anything));
+    expect(await manager.installedPaths(), isNull);
+  });
+
+  test('what a broken-off unpacking left gives its space back', () async {
+    final left = File('${base.path}/unpacking/voice.tar')
+      ..createSync(recursive: true);
+    archive = pack(_files);
+    archive = archive.sublist(0, archive.length ~/ 2);
+    var there = true;
+    onRequest = () => there = left.existsSync();
+    await expectLater(manager.downloadAndInstall(), throwsA(anything));
+    expect(there, isFalse); // before the next download needs the room
+    expect(Directory('${base.path}/unpacking').existsSync(), isFalse);
   });
 
   test('installing replaces it and leaves only the voice', () async {
