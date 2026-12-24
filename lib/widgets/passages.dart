@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -40,7 +41,8 @@ Future<void> showParagraphActions(
       final messenger = ScaffoldMessenger.of(context);
 
       return SafeArea(
-        child: Column(
+        // Scrolls on a sideways phone and with large text.
+        child: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
@@ -122,7 +124,7 @@ Future<void> showParagraphActions(
             ),
             const SizedBox(height: AppSpace.sm),
           ],
-        ),
+        )),
       );
     }),
   );
@@ -158,9 +160,22 @@ Future<void> showQuoteShare(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                RepaintBoundary(
-                  key: boundaryKey,
-                  child: QuoteCard(novel: novel, chapter: chapter, text: text),
+                // The same picture on every phone, shown smaller where it
+                // doesn't fit.
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: RepaintBoundary(
+                      key: boundaryKey,
+                      child: SizedBox(
+                        width: 320,
+                        child: MediaQuery.withNoTextScaling(
+                          child: QuoteCard(
+                              novel: novel, chapter: chapter, text: text),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: AppSpace.lg),
                 Row(
@@ -265,16 +280,19 @@ class QuoteCard extends StatelessWidget {
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  clean,
-                  maxLines: 14,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppText.serifFamily,
-                    fontFamilyFallback: AppText.serifFallback,
-                    fontSize: size,
-                    height: 1.5,
-                    color: AppColors.textDark,
+                child: LayoutBuilder(
+                  builder: (_, box) => Text(
+                    clean,
+                    // As many whole lines as fit, then "…".
+                    maxLines: math.max(1, box.maxHeight ~/ (size * 1.5)),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppText.serifFamily,
+                      fontFamilyFallback: AppText.serifFallback,
+                      fontSize: size,
+                      height: 1.5,
+                      color: AppColors.textDark,
+                    ),
                   ),
                 ),
               ),

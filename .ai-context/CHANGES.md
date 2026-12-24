@@ -5,6 +5,7 @@ Append dated entries when making significant changes. Keep entries terse.
 ---
 
 ## 2026-12-24 — Unattended fixes (audit and full-pass lists)
+- Long-press menu and quote picture fit a sideways phone and large text; a long quote ends with "…" instead of a half line (`test/passages_ui_test.dart`).
 - Saved passages: a list that failed or is still loading is fetched again after a save; a failed delete puts back only that passage; closing the sheet no longer cancels a delete.
 - Offline voice unpacks through files, a piece at a time (was: the whole voice about twice over in memory); only `.tar.bz2` is supported now.
 - Recorded audio: a paragraph without a recording (404, not Opus) is read by the generated voice instead of stopping the book (`test/recorded_audio_missing_test.dart`).
