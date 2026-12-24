@@ -30,6 +30,13 @@ class _FailingEngine extends TtsEngine {
   }
 }
 
+/// A fixed wait is too short when the machine is busy.
+Future<void> _until(bool Function() ready) async {
+  for (var i = 0; i < 5000 && !ready(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 void main() {
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('cache_load_'));
@@ -90,13 +97,13 @@ void main() {
         ..setContext('n', 1);
       await cache.getAudio(
           paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await _until(() => e.pending == 1);
       expect(e.pending, 1);
       cache.setPlaybackActive(false);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(e.pending, 0);
       cache.setPlaybackActive(true);
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await _until(() => e.pending == 1);
       expect(e.pending, 1);
       expect(e.started.last, paras[1]);
       await cache.clearCache();
@@ -109,7 +116,7 @@ void main() {
         ..setContext('n', 1);
       await cache.getAudio(
           paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await _until(() => e.pending == 1);
       expect(e.pending, 1); // paragraph 1 is preloading
       final waiting = cache.getAudio(
           paragraphIndex: 1, paragraphText: paras[1], allParagraphs: paras);
@@ -125,7 +132,7 @@ void main() {
       final cache = make(e)..setContext('n', 1);
       await cache.getAudio(
           paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await _until(() => e.pending == 1);
       cache.setContext('n', 2);
       expect(e.pending, 0);
       final other = List.generate(3, (i) => 'Q$i');
@@ -140,14 +147,14 @@ void main() {
       final cache = make(e)..setContext('n', 1);
       await cache.getAudio(
           paragraphIndex: 0, paragraphText: paras[0], allParagraphs: paras);
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await _until(() => e.pending == 1);
       final a = await cache.getAudio(
           paragraphIndex: 20, paragraphText: paras[20], allParagraphs: paras);
       expect(a?.isValid, isTrue);
       expect(e.cancelled, 1);
       expect(e.started.last, paras[20]);
       // A cancelled preload is not a failure: buffering goes on from here.
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await _until(() => e.started.contains(paras[21]));
       expect(e.started, contains(paras[21]));
       await cache.clearCache();
     });

@@ -59,6 +59,13 @@ class _PartsEngine extends TtsEngine {
   }
 }
 
+/// A fixed wait is too short when the machine is busy.
+Future<void> _until(bool Function() ready) async {
+  for (var i = 0; i < 5000 && !ready(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 void main() {
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('parts_'));
@@ -83,7 +90,7 @@ void main() {
     final a = (await get(c, 0))!;
     expect((a.parts.length, a.isValid), (1, false));
     expect(a.partsDuration, const Duration(seconds: 24)); // estimated
-    await ms(100);
+    await _until(() => a.isValid);
     expect((a.parts.length, a.isValid), (4, true));
     expect(a.partsDuration, const Duration(seconds: 24));
     expect(a.files.every((f) => File(f).existsSync()), isTrue);
@@ -119,7 +126,7 @@ void main() {
 
     expect(c.continueParagraph(a), isTrue);
     c.setPlaybackActive(true);
-    await ms(120);
+    await _until(() => a.isValid);
     expect(a.isValid, isTrue);
     expect(e.spoken.where((s) => s.$1 == paras[0]).map((s) => s.$2),
         [0, 1, 2, 3]); // nothing spoken twice
@@ -134,7 +141,7 @@ void main() {
     await get(c, 0);
     await ms(85); // paragraph 0 done, paragraph 1 under way
     final b = (await get(c, 1))!;
-    await ms(100);
+    await _until(() => b.isValid);
     expect(b.isValid, isTrue);
     expect(e.spoken.where((s) => s.$1 == paras[1]).map((s) => s.$2),
         [0, 1, 2, 3]);
@@ -161,7 +168,7 @@ void main() {
     await ms(1);
     expect(a.files.every((f) => File(f).existsSync()), isTrue);
     expect(c.continueParagraph(a), isTrue);
-    await ms(120);
+    await _until(() => a.isValid);
     expect(a.isValid, isTrue);
     expect(a.parts.length, 4);
     expect(heard, lessThan(4));
