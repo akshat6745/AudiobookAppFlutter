@@ -46,7 +46,7 @@ class Recap {
             (c['summary'] as String).trim().isNotEmpty)
           RecapChapter(
             chapterNumber: c['chapterNumber'] as int,
-            title: c['title'] as String?,
+            title: _as<String>(c['title']),
             summary: (c['summary'] as String).trim(),
           ),
     ];
@@ -54,7 +54,7 @@ class Recap {
     final soFar = _strings(current is Map ? current['sections'] : null);
     if (chapters.isEmpty && soFar.isEmpty) return null;
     return Recap(
-      currentChapter: (data['currentChapter'] as int?) ?? 0,
+      currentChapter: _as<int>(data['currentChapter']) ?? 0,
       chapters: chapters,
       soFar: soFar,
     );
@@ -76,6 +76,9 @@ class Recap {
     _ => 'Recap of ${chapters.first.label} to ${chapters.last.label}',
   };
 }
+
+/// Null instead of an error when the server sends another type.
+T? _as<T>(Object? v) => v is T ? v : null;
 
 List<String> _strings(Object? v) => v is List
     ? [
@@ -112,11 +115,11 @@ class CastMember {
             (c['name'] as String).trim().isNotEmpty)
           CastMember(
             name: (c['name'] as String).trim(),
-            role: (c['role'] as String?)?.trim() ?? '',
+            role: _as<String>(c['role'])?.trim() ?? '',
             aliases: _strings(c['aliases']),
             facts: _strings(c['facts']),
-            appearances: (c['appearances'] as int?) ?? 0,
-            firstChapterLabel: c['firstChapterLabel'] as String?,
+            appearances: _as<int>(c['appearances']) ?? 0,
+            firstChapterLabel: _as<String>(c['firstChapterLabel']),
           ),
     ];
     return out.isEmpty ? null : out;
@@ -264,8 +267,8 @@ class AiApi {
         for (final MapEntry(:key, :value) in novels.entries)
           if (key is String && value is Map)
             key: BookAnalysis(
-              analysed: (value['analysed'] as int?) ?? 0,
-              active: (value['active'] as int?) ?? 0,
+              analysed: _as<int>(value['analysed']) ?? 0,
+              active: _as<int>(value['active']) ?? 0,
             ),
       };
     } catch (_) {
@@ -317,7 +320,7 @@ class AiApi {
       return AskTurn(
         question,
         answer: (d['answer'] as String).trim(),
-        source: d['source'] as String?,
+        source: _as<String>(d['source']),
         chapterLabels: _strings(d['chapterLabels']),
         spoilers: spoilers,
       );

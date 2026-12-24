@@ -115,6 +115,9 @@ class AskNotifier extends StateNotifier<List<AskTurn>> {
           .ask(_slug, q, recent, spoilers: spoilers);
     } on AskError catch (e) {
       done = AskTurn(q, error: e.message, spoilers: spoilers);
+    } catch (_) {
+      // Whatever went wrong, the question must not wait for ever.
+      done = AskTurn(q, error: "Couldn't get an answer.", spoilers: spoilers);
     }
     if (!mounted) return;
     state = [...state.sublist(0, state.length - 1), done];

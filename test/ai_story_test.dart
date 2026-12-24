@@ -106,6 +106,7 @@ class _FakeAi extends AiApi {
   }) async {
     asked.add((question, history.length));
     spoilerFlags.add(spoilers);
+    if (question == 'broken') throw TypeError();
     if (question == 'fail') throw AskError('Back tomorrow!');
     if (freeLeft != null) freeLeft = freeLeft! - 1;
     return AskTurn(
@@ -246,6 +247,63 @@ void main() {
         );
       },
     );
+
+    test('one field of the wrong type does not lose the rest', () async {
+      final turn = await _api(
+        _Canned(200, {
+          'answer': 'A thief.',
+          'source': 7,
+          'chapterLabels': 'Chapter 2',
+        }),
+      ).ask('book', 'Who is Vin?', const []);
+      expect((turn.answer, turn.source), ('A thief.', null));
+
+      final cast = await _api(
+        _Canned(200, {
+          'characters': [
+            {
+              'name': 'Vin',
+              'role': 1,
+              'appearances': '3',
+              'firstChapterLabel': 2,
+            },
+          ],
+        }),
+      ).getCast('book');
+      expect(cast!.single.name, 'Vin');
+
+      final recap = await _api(
+        _Canned(200, {
+          'currentChapter': '3',
+          'chapters': [
+            {'chapterNumber': 1, 'title': 5, 'summary': 'It began.'},
+          ],
+        }),
+      ).getRecap('book');
+      expect(recap!.chapters.single.summary, 'It began.');
+
+      final analysis = await _api(
+        _Canned(200, {
+          'novels': {
+            'a': {'analysed': '3'},
+            'b': {'analysed': 4},
+          },
+        }),
+      ).getAnalysis();
+      expect(analysis['b']!.analysed, 4);
+    });
+
+    test('Ask never stays on "Thinking" after an unexpected error', () async {
+      final c = ProviderContainer(
+        overrides: [aiApiProvider.overrideWithValue(_FakeAi())],
+      );
+      addTearDown(c.dispose);
+      c.listen(askProvider('book'), (_, _) {});
+      final ask = c.read(askProvider('book').notifier);
+      await ask.send('broken');
+      expect(ask.busy, isFalse);
+      expect(c.read(askProvider('book')).last.error, isNotNull);
+    });
 
     test('source notes name the chapters', () {
       expect(
