@@ -15,12 +15,17 @@ class PassagesNotifier extends StateNotifier<AsyncValue<List<SavedPassage>>> {
   final String _slug;
   final PassagesApi _api;
 
+  /// Only the answer to the newest [refresh] counts.
+  int _refresh = 0;
+
   Future<void> refresh() async {
+    final id = ++_refresh;
+    bool current() => mounted && id == _refresh;
     try {
       final list = await _api.list(_slug);
-      if (mounted) state = AsyncValue.data(list);
+      if (current()) state = AsyncValue.data(list);
     } catch (e, st) {
-      if (mounted) state = AsyncValue.error(e, st);
+      if (current()) state = AsyncValue.error(e, st);
     }
   }
 
@@ -38,24 +43,36 @@ class PassagesNotifier extends StateNotifier<AsyncValue<List<SavedPassage>>> {
       text: text,
     );
     if (!mounted) return;
-    final rest = (state.valueOrNull ?? const <SavedPassage>[])
-        .where((p) => p.id != saved.id &&
-            !(p.chapterNumber == saved.chapterNumber &&
-                p.paragraphIndex == saved.paragraphIndex))
-        .toList();
-    state = AsyncValue.data([...rest, saved]
+    // The others aren't known: this one alone would look like all of them.
+    if (!state.hasValue) return refresh();
+    _add(saved);
+  }
+
+  void _add(SavedPassage p) {
+    final rest = (state.valueOrNull ?? const <SavedPassage>[]).where((q) =>
+        q.id != p.id &&
+        !(q.chapterNumber == p.chapterNumber &&
+            q.paragraphIndex == p.paragraphIndex));
+    state = AsyncValue.data([...rest, p]
       ..sort((a, b) => a.chapterNumber != b.chapterNumber
           ? a.chapterNumber.compareTo(b.chapterNumber)
           : a.paragraphIndex.compareTo(b.paragraphIndex)));
   }
 
+  /// Deletes on the server even if the list on screen was closed meanwhile.
   Future<void> remove(String id) async {
-    final before = state.valueOrNull ?? const <SavedPassage>[];
-    state = AsyncValue.data(before.where((p) => p.id != id).toList());
+    SavedPassage? removed;
+    if (mounted && state.hasValue) {
+      final rest = <SavedPassage>[];
+      for (final p in state.requireValue) {
+        p.id == id ? removed = p : rest.add(p);
+      }
+      state = AsyncValue.data(rest);
+    }
     try {
       await _api.delete(id);
     } catch (_) {
-      if (mounted) state = AsyncValue.data(before); // put it back
+      if (mounted && removed != null) _add(removed); // put it back
       rethrow;
     }
   }
