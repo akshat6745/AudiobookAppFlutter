@@ -8,6 +8,7 @@ import 'package:audiobook_app/providers/progress_providers.dart';
 import 'package:audiobook_app/screens/novel_list_screen.dart';
 import 'package:audiobook_app/services/storage.dart';
 import 'package:audiobook_app/theme/app_theme.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,7 +44,8 @@ final _books = [
   _book('Carmilla', 'le Fanu'),
 ];
 
-Future<void> _open(WidgetTester t, {required bool lumen}) async {
+Future<void> _open(WidgetTester t,
+    {required bool lumen, Future<List<Novel>> Function()? load}) async {
   t.view.physicalSize = const Size(412, 2400);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -56,7 +58,7 @@ Future<void> _open(WidgetTester t, {required bool lumen}) async {
   await t.pumpWidget(ProviderScope(
     overrides: [
       progressProvider.overrideWith((_) => _Progress()),
-      libraryNovelsProvider.overrideWith((_) async => _books),
+      libraryNovelsProvider.overrideWith((_) => (load ?? () async => _books)()),
       lumenSettingsProvider.overrideWith((_) =>
           LumenSettingsNotifier(load: false)
             ..state = LumenSettings(enabled: lumen)),
@@ -168,6 +170,35 @@ void main() {
       await t.tap(find.text('Show all books'));
       await _settle(t);
       expect(_shelf(t), ['Emma']);
+    });
+
+    testWidgets('$look: a failed pull to refresh keeps the books and says why',
+        (t) async {
+      DioException? error;
+      await _open(t, lumen: lumen, load: () async {
+        if (error != null) throw error!;
+        return _books;
+      });
+      error = DioException(requestOptions: RequestOptions());
+      await t.fling(find.text('dracula').last, const Offset(0, 600), 2000);
+      await _settle(t);
+      await t.pump(const Duration(seconds: 1));
+      expect(_shelf(t), hasLength(4));
+      expect(find.textContaining('Check your connection'), findsOneWidget);
+      error = null;
+      await t.fling(find.text('dracula').last, const Offset(0, 600), 2000);
+      await _settle(t);
+      expect(_shelf(t), hasLength(4));
+    });
+
+    testWidgets('$look: a server that fails is not called a bad connection',
+        (t) async {
+      final o = RequestOptions();
+      await _open(t, lumen: lumen, load: () async => throw DioException(
+          requestOptions: o,
+          response: Response(requestOptions: o, statusCode: 502)));
+      expect(find.textContaining("server isn't responding"), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
     });
 
     testWidgets('$look: one tap clears the search', (t) async {

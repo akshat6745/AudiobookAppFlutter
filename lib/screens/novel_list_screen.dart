@@ -47,6 +47,10 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   final Set<String> _selected = {};
   bool _isDeleting = false;
 
+  /// The books on screen were refreshed by hand: if that fails they stay.
+  /// Not otherwise: after a change of account they are someone else's.
+  bool _keepOnError = false;
+
   bool get _selecting => _selected.isNotEmpty;
 
   Future<void> _openNovel(Novel n) async {
@@ -411,12 +415,13 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
             const SizedBox(height: 8),
             Expanded(
               child: async.when(
+                skipError: _keepOnError,
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) => _MessageState(
                   icon: Icons.cloud_off_outlined,
                   title: "Couldn't reach your library",
-                  body: 'Check your connection and try again. Downloaded '
-                      'chapters still play from the Downloads tab.',
+                  body: '${loadErrorText(e)} Downloaded chapters still play '
+                      'from the Downloads tab.',
                   action: FilledButton(
                     onPressed: () => ref.invalidate(libraryNovelsProvider),
                     child: const Text('Try again'),
@@ -476,10 +481,18 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                   Future<void> refresh() async {
                     ref.invalidate(aiStatusProvider);
                     ref.invalidate(aiAnalysisProvider);
-                    await Future.wait([
-                      ref.refresh(libraryNovelsProvider.future),
-                      ref.read(progressProvider.notifier).refresh(force: true),
-                    ]);
+                    _keepOnError = true;
+                    try {
+                      await Future.wait([
+                        ref.refresh(libraryNovelsProvider.future),
+                        ref
+                            .read(progressProvider.notifier)
+                            .refresh(force: true),
+                      ]);
+                    } catch (e) {
+                      if (!mounted) return;
+                      _showMessage("Couldn't refresh. ${loadErrorText(e)}");
+                    }
                   }
 
                   if (lumen) {
