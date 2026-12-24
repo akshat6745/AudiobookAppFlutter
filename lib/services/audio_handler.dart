@@ -242,9 +242,8 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
         scheduleMicrotask(_continueParts);
       } else if (_starved) {
         // The voice failed and there is nothing left to play.
-        _lastLoadFailed = true;
-        _wantsPlayback = false;
-        cache.setPlaybackActive(false);
+        _onLoadFailed();
+        cache.setPlaybackActive(_wantsPlayback);
         _emitPlaybackState(isLoading: false);
         return;
       }
@@ -349,6 +348,15 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   bool get lastLoadFailed => _lastLoadFailed;
   bool _lastLoadFailed = false;
 
+  /// No audio for the current paragraph, so playback stops. Not while its
+  /// chapter is being replaced: that would look like the listener's pause,
+  /// and the new chapter would not start.
+  void _onLoadFailed() {
+    if (_fetchingChapter) return;
+    _lastLoadFailed = _wantsPlayback;
+    _wantsPlayback = false;
+  }
+
   /// Read-only playback facts for visuals (Lumen orb / word light). They
   /// never drive playback decisions.
   Duration get position => _partOffset + _player.position;
@@ -434,8 +442,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       if (!current()) return false;
 
       if (audio == null || (!audio.isValid && audio.parts.isEmpty)) {
-        _lastLoadFailed = _wantsPlayback;
-        _wantsPlayback = false;
+        _onLoadFailed();
         _emitPlaybackState(isLoading: false);
         return false;
       }
@@ -512,8 +519,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       // A superseded request failing (e.g. the stuck one that was just
       // restarted) must not touch the newer request's state.
       if (!current()) return false;
-      _lastLoadFailed = _wantsPlayback;
-      _wantsPlayback = false;
+      _onLoadFailed();
       _emitPlaybackState(isLoading: false);
       return false;
     } finally {

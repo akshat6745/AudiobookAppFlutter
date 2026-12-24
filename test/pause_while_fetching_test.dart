@@ -23,6 +23,9 @@ import 'fake_player.dart';
 
 class _Cache extends Fake implements AudioCacheManager {
   final played = <String>[];
+
+  /// When set, audio waits for it and then fails.
+  Completer<void>? failing;
   @override
   double playbackSpeed = 1;
   @override
@@ -38,6 +41,10 @@ class _Cache extends Fake implements AudioCacheManager {
       required List<String> allParagraphs,
       bool fresh = false}) async {
     played.add(paragraphText);
+    if (failing case final f?) {
+      await f.future;
+      return null;
+    }
     return ParagraphAudioData(
         paragraphIndex: paragraphIndex,
         paragraphText: paragraphText,
@@ -188,6 +195,23 @@ void main() {
     expect(h.playbackState.value.playing, isFalse);
     await tap();
     expect(h.playbackState.value.playing, isTrue);
+  });
+
+  test('old audio failing meanwhile does not stop the chosen chapter',
+      () async {
+    final voice = cache.failing = Completer();
+    unawaited(playback.playPrevious());
+    await settle();
+    unawaited(playback.playChapterParagraph(
+        novel: _novel, chapter: _ch(6), paragraphIndex: 0));
+    await request();
+    voice.complete();
+    cache.failing = null;
+    await settle();
+    await answer();
+    expect(cache.played.last, 'Chapter 6: T6');
+    expect(h.playbackState.value.playing, isTrue);
+    expect(c.read(playbackErrorProvider), 0);
   });
 
   test('a chapter that cannot be fetched can be asked for again', () async {
