@@ -16,6 +16,7 @@ import 'package:audiobook_app/providers/audio_providers.dart';
 import 'package:audiobook_app/providers/playback_coordinator.dart';
 import 'package:audiobook_app/providers/progress_providers.dart';
 import 'package:audiobook_app/services/audio_handler.dart';
+import 'package:audiobook_app/widgets/library_order.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -170,6 +171,8 @@ void main() {
           onOpen: (n) => opened = n,
           onSelect: (_) => null,
           onRefresh: () async {},
+          filter: LibraryFilter.all,
+          onFilter: (_) {},
         ),
         progress: {
           'book0': const ReadingPosition(chapter: 4, paragraph: 3),

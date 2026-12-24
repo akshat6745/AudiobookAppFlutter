@@ -38,6 +38,7 @@ class StorageKeys {
   static const readerSettings = 'pref_reader_settings';
   static const bookVoices = 'pref_book_voices';
   static const lumenSettings = 'pref_lumen_settings';
+  static const librarySort = 'pref_library_sort';
   /// Positions the server doesn't have yet, per account (+ username).
   static const unsentPositions = 'unsent_positions_';
   static const auraPalettes = 'cache_aura_palettes';

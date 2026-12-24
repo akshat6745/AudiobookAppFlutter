@@ -8,6 +8,7 @@ import '../providers/playback_coordinator.dart';
 import '../providers/progress_providers.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/bottom_player_height.dart';
+import '../widgets/library_order.dart';
 import '../widgets/recap_chip.dart';
 import 'aura_palette.dart';
 import 'chapter_names.dart';
@@ -32,6 +33,8 @@ class LumenLibraryView extends ConsumerWidget {
     required this.onOpen,
     required this.onSelect,
     required this.onRefresh,
+    required this.filter,
+    required this.onFilter,
   });
 
   final List<Novel> books;
@@ -43,15 +46,10 @@ class LumenLibraryView extends ConsumerWidget {
   /// Null for books the user can't select (not the owner).
   final VoidCallback? Function(Novel) onSelect;
   final Future<void> Function() onRefresh;
+  final LibraryFilter filter;
+  final ValueChanged<LibraryFilter> onFilter;
 
   static const _gutter = 22.0;
-
-  static int _recentFirst(ReadingPosition a, ReadingPosition b) {
-    // No server time yet: written on this phone just now.
-    if (a.updatedAt == null) return b.updatedAt == null ? 0 : -1;
-    if (b.updatedAt == null) return 1;
-    return b.updatedAt!.compareTo(a.updatedAt!);
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -61,7 +59,7 @@ class LumenLibraryView extends ConsumerWidget {
       if (r != null)
         for (final b in books)
           if (progress[b.slug] != null && b.slug != r.$1.slug) b,
-    ]..sort((a, b) => _recentFirst(progress[a.slug]!, progress[b.slug]!));
+    ]..sort((a, b) => compareRecentFirst(progress[a.slug]!, progress[b.slug]!));
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -86,10 +84,7 @@ class LumenLibraryView extends ConsumerWidget {
           onTap: () => onOpen(b),
           onLongPress: onSelect(b),
         );
-        Widget heading(String title, [int? count]) => SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(_gutter, 28, _gutter, 12),
-            child: Text.rich(
+        Widget heading(String title, [int? count]) => Text.rich(
               TextSpan(
                 text: title,
                 children: [
@@ -104,9 +99,7 @@ class LumenLibraryView extends ConsumerWidget {
                 ],
               ),
               style: LumenText.section,
-            ),
-          ),
-        );
+            );
 
         return RefreshIndicator(
           onRefresh: onRefresh,
@@ -121,7 +114,13 @@ class LumenLibraryView extends ConsumerWidget {
                   ),
                 ),
               if (started.isNotEmpty) ...[
-                heading('Continue'),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        _gutter, 28, _gutter, 12),
+                    child: heading('Continue'),
+                  ),
+                ),
                 SliverToBoxAdapter(
                   child: SizedBox(
                     height: rail * 1.5 + text,
@@ -136,7 +135,22 @@ class LumenLibraryView extends ConsumerWidget {
                   ),
                 ),
               ],
-              heading('All books', books.length),
+              SliverToBoxAdapter(
+                child: Padding(
+                  // The button's own margin makes up the usual 28 and 12.
+                  padding: const EdgeInsets.fromLTRB(_gutter, 16, 10, 0),
+                  child: Row(
+                    children: [
+                      Expanded(child: heading(filter.label, books.length)),
+                      LibraryOrderButton(
+                        filter: filter,
+                        onFilter: onFilter,
+                        enabled: !selecting,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: _gutter),
                 sliver: SliverGrid(

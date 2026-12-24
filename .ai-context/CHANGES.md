@@ -4,6 +4,9 @@ Append dated entries when making significant changes. Keep entries terse.
 
 ---
 
+## 2026-12-24 — Unattended fixes (audit and full-pass lists)
+- Library: sort (`librarySortProvider`), filter and clear-search in both looks (`widgets/library_order.dart`).
+
 ## 2026-12-22 — 1.2.1: break-test fixes
 - Sign-out: `AuthNotifier.onSignOut` (set in `main.dart`) saves the position, then stops playback, before the token goes. `ProgressNotifier` sends nothing once disposed. Ask and its spoiler switch are per account.
 - Back stopped the audio: `audio_service` stops its service when told `idle`, which the player is between paragraphs. `_mapProcessingState` says `idle` only after `stop()`.

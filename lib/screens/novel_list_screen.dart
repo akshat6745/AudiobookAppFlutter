@@ -22,6 +22,7 @@ import '../router.dart';
 import '../theme/app_theme.dart';
 import '../widgets/back_guard.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/library_order.dart';
 import '../widgets/recap_chip.dart';
 
 class NovelListScreen extends ConsumerStatefulWidget {
@@ -33,6 +34,8 @@ class NovelListScreen extends ConsumerStatefulWidget {
 
 class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   String _query = '';
+  final _search = TextEditingController();
+  LibraryFilter _filter = LibraryFilter.all;
 
   /// Lumen: the search field is open (it hides behind an icon otherwise).
   bool _searching = false;
@@ -144,6 +147,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
   @override
   void dispose() {
     BackGuard.held = false;
+    _search.dispose();
     super.dispose();
   }
 
@@ -248,8 +252,15 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
 
   void _toggleSearch() => setState(() {
         _searching = !_searching;
+        _clearSearch();
+      });
+
+  void _clearSearch() => setState(() {
+        _search.clear();
         _query = '';
       });
+
+  void _setFilter(LibraryFilter f) => setState(() => _filter = f);
 
   Widget _lumenHeader() {
     final h = DateTime.now().hour;
@@ -354,6 +365,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                         ],
                       ),
                     ),
+                    LibraryOrderButton(filter: _filter, onFilter: _setFilter),
                     IconButton.filledTonal(
                       tooltip: 'Add an EPUB',
                       onPressed: _isUploading ? null : _handleUploadEbook,
@@ -374,10 +386,18 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
                 child: TextField(
+                  controller: _search,
                   autofocus: lumen,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'Search your library',
-                    prefixIcon: Icon(Icons.search),
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: _clearSearch,
+                            icon: const Icon(Icons.cancel_rounded, size: 20),
+                          ),
                   ),
                   onChanged: (v) =>
                       setState(() => _query = v.toLowerCase().trim()),
@@ -398,9 +418,11 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                   ),
                 ),
                 data: (novels) {
+                  final shown = arrangeLibrary(novels, progress,
+                      sort: ref.watch(librarySortProvider), filter: _filter);
                   final filtered = _query.isEmpty
-                      ? novels
-                      : novels.where((n) {
+                      ? shown
+                      : shown.where((n) {
                           final t = n.title.toLowerCase();
                           final a = (n.author ?? '').toLowerCase();
                           return t.contains(_query) || a.contains(_query);
@@ -424,10 +446,24 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                     return _MessageState(
                       icon: Icons.search_off,
                       title: 'No matches',
-                      body: 'Nothing in your library matches "$_query".',
+                      body: [
+                        'Nothing',
+                        _filter == LibraryFilter.all
+                            ? 'in your library'
+                            : 'under "${_filter.label}"',
+                        _query.isEmpty ? 'yet.' : 'matches "$_query".',
+                      ].join(' '),
+                      action: _filter == LibraryFilter.all
+                          ? null
+                          : FilledButton(
+                              onPressed: () => _setFilter(LibraryFilter.all),
+                              child: const Text('Show all books'),
+                            ),
                     );
                   }
-                  final resume = _query.isEmpty && !_selecting
+                  final resume = _query.isEmpty &&
+                          !_selecting &&
+                          _filter == LibraryFilter.all
                       ? _mostRecent(novels, progress)
                       : null;
 
@@ -452,6 +488,8 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                           ? () => _toggleSelected(n)
                           : null,
                       onRefresh: refresh,
+                      filter: _filter,
+                      onFilter: _setFilter,
                     );
                   }
 

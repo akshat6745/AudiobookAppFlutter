@@ -80,6 +80,7 @@ One line per file, so you can open the right file first. Line counts are as of
 | `widgets/voice_picker.dart` | 481 | Kokoro voice picker (favorites/recents) |
 | `widgets/online_voice_picker.dart` | 483 | edge-tts voice picker (backend list is English-only) |
 | `widgets/global_mini_player.dart` | 170 | Mini player (mounted per route on purpose — see CONTEXT.md) |
+| `widgets/library_order.dart` | 160 | Library sort (kept on the phone) and filter: `arrangeLibrary`, `LibraryOrderButton` |
 | `widgets/tts_mode_selector.dart`, `tts_model_download_tile.dart` | 87 / 63 | Online/offline engine controls |
 | `widgets/chapter_list/*` | ~450 | Chapter tile, list body, pagination, jump-to-page, continue-reading card |
 | `widget/audiobook_home_widget.dart` | 49 | Android home-screen widget bridge |
