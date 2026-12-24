@@ -160,4 +160,39 @@ void main() {
     expect(h.wantsPlayback, isTrue);
     expect(c.read(playbackErrorProvider), 0);
   });
+
+  group('after a recap', () {
+    Future<void> finishRecap() async {
+      await playback.playRecap(
+          novel: _novel,
+          lines: ['Previously'],
+          resumeChapter: _ch(40),
+          resumeParagraph: 1);
+      h.played.clear();
+      unawaited(
+          h.callbacks.onAutoAdvance!(0, 1).catchError((Object _) => false));
+      await settle();
+      expect(asked.keys, [40]);
+    }
+
+    test('the book goes on where it was', () async {
+      await finishRecap();
+      await answer(40);
+      expect(h.played, ['text of 40']);
+      expect(playback.isPlayingRecap, isFalse);
+    });
+
+    test('a failed chapter is reported, and play tries the same one again',
+        () async {
+      await finishRecap();
+      await fail(40);
+      expect(c.read(playbackErrorProvider), 1);
+      expect(h.wantsPlayback, isFalse);
+      unawaited(h.callbacks.onAutoAdvance!(0, 1));
+      await settle();
+      expect(asked.keys, [40]); // not chapter 1
+      await answer(40);
+      expect(h.played, ['text of 40']);
+    });
+  });
 }

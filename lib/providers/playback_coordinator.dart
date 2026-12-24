@@ -159,9 +159,7 @@ class PlaybackCoordinator {
   Future<void> _finishRecap() async {
     final r = _recapResume;
     if (r == null) return;
-    _recapResume = null;
-    await playChapterParagraph(
-        novel: r.novel, chapter: r.chapter, paragraphIndex: r.paragraph);
+    await _continueWith(r.novel, r.chapter, paragraph: r.paragraph);
   }
 
   // ---- Chapter loading ----
@@ -187,8 +185,6 @@ class PlaybackCoordinator {
     int startParagraph = 0,
     bool Function()? stillWanted,
   }) async {
-    // Loading a real chapter (tap elsewhere, Resume) ends a recap early.
-    _recapResume = null;
     final load = ++_loadSeq;
     var resolvedChapter = chapter;
     final current = _ref.read(audioStateProvider);
@@ -199,6 +195,7 @@ class PlaybackCoordinator {
 
     List<String> prepared;
     if (alreadyLoaded) {
+      _recapResume = null;
       prepared = current.content;
     } else {
       // Silence whatever is currently playing immediately — before resolving
@@ -245,6 +242,9 @@ class PlaybackCoordinator {
         chapter.chapterTitle,
       );
       prepared = [titleLine, ...content];
+      // A real chapter (tap elsewhere, Resume) ends a recap. Not earlier: if
+      // it can't be loaded, the recap must still know where to resume.
+      _recapResume = null;
       _ref
           .read(savedAudioTargetProvider.notifier)
           .set(
@@ -532,28 +532,38 @@ class PlaybackCoordinator {
     final novel = s.novel;
     final chapter = s.chapter;
     if (novel == null || chapter == null) return;
+    final number = chapter.chapterNumber + 1;
+    final total = novel.chapterCount;
+    await _continueWith(
+      novel,
+      Chapter(chapterNumber: number, chapterTitle: 'Chapter $number'),
+      mayNotExist: total != null && number > total,
+    );
+  }
+
+  /// Fetches and plays the chapter that follows what was playing. On failure
+  /// playback stops, with a message unless [mayNotExist] (end of the book).
+  Future<void> _continueWith(
+    Novel novel,
+    Chapter chapter, {
+    int paragraph = 0,
+    bool mayNotExist = false,
+  }) async {
     _ref.read(audioStateProvider.notifier).setIsLoading(true);
     try {
-      final next = Chapter(
-        chapterNumber: chapter.chapterNumber + 1,
-        chapterTitle: 'Chapter ${chapter.chapterNumber + 1}',
-      );
       // Paused while it was being fetched (sleep timer, headphones pulled
-      // out): stay at the end of this chapter. Play moves on from there.
+      // out): stay at the end of what was playing. Play moves on from there.
       final wasPlaying = _handler.wantsPlayback;
       await loadChapter(
           novel: novel,
-          chapter: next,
+          chapter: chapter,
           autoPlay: true,
+          startParagraph: paragraph,
           stillWanted: () => !wasPlaying || _handler.wantsPlayback);
     } catch (_) {
-      // End of book or fetch error — stop playback.
       await _handler.pause();
       _ref.read(audioStateProvider.notifier).setIsPlaying(false);
-      final total = novel.chapterCount;
-      if (total == null || chapter.chapterNumber < total) {
-        _ref.read(playbackErrorProvider.notifier).state++;
-      }
+      if (!mayNotExist) _ref.read(playbackErrorProvider.notifier).state++;
     } finally {
       _ref.read(audioStateProvider.notifier).setIsLoading(false);
     }
