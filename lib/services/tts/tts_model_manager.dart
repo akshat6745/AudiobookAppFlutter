@@ -84,7 +84,17 @@ class TtsModelManager {
     return null;
   }
 
+  static const _archiveName = 'download.tmp';
+  static const _unpackingName = 'unpacking';
+
+  /// All files are there, and no archive beside them: older versions unpacked
+  /// straight into place and removed the archive last, so one that is still
+  /// there means the app was closed halfway.
   bool _isComplete(TtsModelPaths paths) =>
+      !File(p.join(p.dirname(paths.modelDir), _archiveName)).existsSync() &&
+      _hasFiles(paths);
+
+  bool _hasFiles(TtsModelPaths paths) =>
       File(paths.kokoroModel).existsSync() &&
       File(paths.kokoroVoices).existsSync() &&
       File(paths.tokens).existsSync() &&
@@ -108,7 +118,7 @@ class TtsModelManager {
     }
 
     final base = await _baseDir();
-    final archivePath = p.join(base.path, 'download.tmp');
+    final archivePath = p.join(base.path, _archiveName);
 
     final dio = Dio();
     // DEBUG-ONLY: on TLS-inspecting networks (corporate proxy / Zero Trust) the
@@ -131,20 +141,26 @@ class TtsModelManager {
     );
 
     onExtracting?.call();
-    final modelDir = await _extract(archivePath, base);
-
-    try {
-      File(archivePath).deleteSync();
-    } catch (_) {}
-
-    final paths = TtsModelPaths(modelDir);
-    if (!File(paths.kokoroModel).existsSync()) {
-      throw StateError('Model archive did not contain model.onnx');
+    // Unpacked aside and moved into place in one step at the end, so a voice
+    // in its folder is always whole, whenever the app is closed.
+    final unpacking = Directory(p.join(base.path, _unpackingName));
+    if (unpacking.existsSync()) unpacking.deleteSync(recursive: true);
+    unpacking.createSync();
+    final unpacked = await _extract(archivePath, unpacking);
+    if (!_hasFiles(TtsModelPaths(unpacked))) {
+      throw StateError('Model archive is missing files');
     }
-    await Storage.setString(prefsKey, modelDir);
-    // Reclaim space from any previously-installed (older) model. Keep the
-    // directory we actually extracted to, whatever its name.
-    await _removeStaleModels(base, keep: p.basename(modelDir));
+
+    final paths = TtsModelPaths(p.join(base.path, modelDirName));
+    final old = Directory(paths.modelDir);
+    if (old.existsSync()) old.deleteSync(recursive: true);
+    // Before the move: an archive beside the voice says it is incomplete.
+    File(archivePath).deleteSync();
+    Directory(unpacked).renameSync(paths.modelDir);
+
+    await Storage.setString(prefsKey, paths.modelDir);
+    // Reclaim space from any previously-installed (older) model.
+    await _removeStaleModels(base, keep: modelDirName);
     return paths;
   }
 
