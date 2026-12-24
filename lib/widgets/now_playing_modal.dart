@@ -307,21 +307,19 @@ class _ChapterProgress extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Row(
+        // Two lines when large text doesn't fit beside each other.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: AppSpace.md,
           children: [
             Text(
               // Index 0 is the chapter title line, so paragraphs are 1-based.
               idx == 0 ? 'Chapter title' : 'Paragraph $idx of ${total - 1}',
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Text(
-                '~$minutes min left in chapter',
-                textAlign: TextAlign.end,
-                style:
-                    const TextStyle(fontSize: 12, color: AppColors.textMuted),
-              ),
+            Text(
+              '~$minutes min left in chapter',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ],
         ),

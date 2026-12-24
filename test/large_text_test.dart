@@ -11,6 +11,8 @@ import 'package:audiobook_app/providers/ai_providers.dart';
 import 'package:audiobook_app/providers/audio_providers.dart';
 import 'package:audiobook_app/providers/playback_coordinator.dart';
 import 'package:audiobook_app/providers/sleep_timer_provider.dart';
+import 'package:audiobook_app/screens/login_screen.dart';
+import 'package:audiobook_app/screens/register_screen.dart';
 import 'package:audiobook_app/services/audio_handler.dart';
 import 'package:audiobook_app/theme/app_theme.dart';
 import 'package:audiobook_app/widgets/now_playing_modal.dart';
@@ -70,7 +72,8 @@ const _novel = Novel(
 Future<ProviderContainer> _show(WidgetTester t, Widget child,
     {required double width,
     required double scale,
-    required bool lumen}) async {
+    required bool lumen,
+    bool roboto = true}) async {
   t.view.physicalSize = Size(width, 800);
   t.view.devicePixelRatio = 1;
   t.platformDispatcher.textScaleFactorTestValue = scale;
@@ -95,9 +98,12 @@ Future<ProviderContainer> _show(WidgetTester t, Widget child,
   await t.pumpWidget(UncontrolledProviderScope(
     container: c,
     child: MaterialApp(
-      // Text without a font family falls back to the test font.
-      theme: theme.copyWith(
-          textTheme: theme.textTheme.apply(fontFamily: 'Roboto')),
+      // Text without a font family falls back to the test font, which is
+      // much wider: like the widest font a phone could have.
+      theme: roboto
+          ? theme.copyWith(
+              textTheme: theme.textTheme.apply(fontFamily: 'Roboto'))
+          : theme,
       home: Scaffold(body: child),
     ),
   ));
@@ -149,6 +155,26 @@ void main() {
           expect(texts, findsNWidgets(3)); // icon, value, label
           expect(_cut(t, texts), isEmpty);
         }
+        await _close(t);
+      });
+
+      for (final (name, page) in [
+        ('sign-in', const LoginScreen()),
+        ('sign-up', const RegisterScreen()),
+      ]) {
+        testWidgets('$name at $width, ${scale}x text: '
+            'nothing runs off the screen', (t) async {
+          await _show(t, page, width: width, scale: scale, lumen: false);
+          expect(t.takeException(), isNull);
+          await _close(t);
+        });
+      }
+
+      testWidgets('Lamplight player at $width, ${scale}x text in a wide font: '
+          'nothing runs off the screen', (t) async {
+        await _show(t, const NowPlayingModal(),
+            width: width, scale: scale, lumen: false, roboto: false);
+        expect(t.takeException(), isNull);
         await _close(t);
       });
 
