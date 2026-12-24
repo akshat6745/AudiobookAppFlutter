@@ -125,7 +125,7 @@ void main() {
     await t.tap(find.byTooltip('Add an EPUB'));
     await t.pump();
     await leaveAndReturn(t, router, answer,
-        message: 'Novel uploaded to D1 + R2 with 0 images');
+        message: '"New" was added to your library.');
     expect(find.text('New'), findsWidgets);
   });
 

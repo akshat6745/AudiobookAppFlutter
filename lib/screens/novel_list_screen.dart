@@ -203,10 +203,10 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
         fileName: picked.name,
       );
       app.invalidate(libraryNovelsProvider);
+      // Not the server's own message: it names its databases.
+      final title = response.title.trim();
       _showMessage(
-        response.message.isNotEmpty
-            ? response.message
-            : '"${response.title}" was added to your library.',
+        '${title.isEmpty ? 'The book' : '"$title"'} was added to your library.',
         messenger,
       );
     } on DioException catch (e) {
