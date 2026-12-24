@@ -100,7 +100,12 @@ class AudiobookCallbacks {
   /// is invoked. Coordinator should reset UI state to match.
   final Future<void> Function()? onRemoteStop;
 
+  /// Whether the next chapter is being fetched. It starts by itself when it
+  /// arrives, unless the listener paused meanwhile.
+  final bool Function()? isFetchingChapter;
+
   const AudiobookCallbacks({
+    this.isFetchingChapter,
     this.onAutoAdvance,
     this.onRemoteNext,
     this.onRemotePrevious,
@@ -177,6 +182,10 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// think "already loading, just wait".
   int? _loadingRequest;
   bool get _loadInFlight => _loadingRequest != null;
+
+  /// The chapter in the player is being replaced: what is loaded now must not
+  /// play on, nor ask for the next chapter once more.
+  bool get _fetchingChapter => _callbacks.isFetchingChapter?.call() ?? false;
 
   /// Loading an already-generated local file into the player. Unrelated to
   /// paragraph length; guards against the player itself hanging.
@@ -370,7 +379,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// that intends to play as soon as it finishes.
   bool get _shouldPauseOnToggle =>
       _isEffectivelyPlaying ||
-      ((_loadInFlight || _starved) &&
+      ((_loadInFlight || _starved || _fetchingChapter) &&
           _wantsPlayback &&
           !_transientInterruption);
 
@@ -527,6 +536,11 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     // Before the cache wakes up, so this paragraph is generated first.
     _continueParts();
     cache.setPlaybackActive(true);
+
+    if (_fetchingChapter) {
+      _emitPlaybackState(isLoading: true);
+      return;
+    }
 
     // 1. If a paragraph load is already in flight (e.g. paused while the next
     //    paragraph was being fetched/synthesized), flipping _wantsPlayback
@@ -792,7 +806,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
           _transientInterruption = false;
           final decision = decideInterruptionResume(
             wantsPlayback: _wantsPlayback,
-            loadInFlight: _loadInFlight || _starved,
+            loadInFlight: _loadInFlight || _starved || _fetchingChapter,
             processingState: _player.processingState,
             position: position,
             duration: _exactDuration,

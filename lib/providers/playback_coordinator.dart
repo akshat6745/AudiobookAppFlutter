@@ -44,6 +44,7 @@ class PlaybackCoordinator {
   void _wireCallbacks() {
     _handler.setCallbacks(
       AudiobookCallbacks(
+        isFetchingChapter: () => _fetching == _loadSeq,
         onAutoAdvance: _onAutoAdvance,
         onRemoteNext: _onRemoteNext,
         onRemotePrevious: _onRemotePrevious,
@@ -204,6 +205,7 @@ class PlaybackCoordinator {
       // (not `pause` or `stop`) keeps the MediaSession and playback intent
       // alive; `setParagraphs` below is what actually starts the new session
       // (bumps the handler's generation).
+      if (initialContent == null) _fetching = load;
       await _handler.pauseForTransition();
 
       final List<String> content;
@@ -217,6 +219,8 @@ class PlaybackCoordinator {
           // Replaced meanwhile: its failure concerns nobody any more.
           if (load != _loadSeq) return false;
           rethrow;
+        } finally {
+          if (_fetching == load) _fetching = null;
         }
         if (load != _loadSeq) return false;
         if (stillWanted != null && !stillWanted()) return false;
@@ -290,6 +294,17 @@ class PlaybackCoordinator {
 
   int _loadSeq = 0;
 
+  /// The load (see [_loadSeq]) whose text is being fetched right now.
+  int? _fetching;
+
+  /// For [loadChapter]: false once playback was paused after this call (the
+  /// button, the sleep timer, headphones pulled out). A chapter chosen while
+  /// paused is always wanted.
+  bool Function() _unlessPaused() {
+    final wasPlaying = _handler.wantsPlayback;
+    return () => !wasPlaying || _handler.wantsPlayback;
+  }
+
   /// Atomic "play this paragraph in this chapter" operation. Used by the
   /// reader screen so taps don't race with chapter loading — guarantees
   /// the audio state matches the user's intended chapter before playback
@@ -305,7 +320,8 @@ class PlaybackCoordinator {
         novel: novel,
         chapter: chapter,
         initialContent: content,
-        startParagraph: paragraphIndex);
+        startParagraph: paragraphIndex,
+        stillWanted: _unlessPaused());
     if (loaded) await playParagraph(paragraphIndex);
   }
 
@@ -555,13 +571,12 @@ class PlaybackCoordinator {
     try {
       // Paused while it was being fetched (sleep timer, headphones pulled
       // out): stay at the end of what was playing. Play moves on from there.
-      final wasPlaying = _handler.wantsPlayback;
       await loadChapter(
           novel: novel,
           chapter: chapter,
           autoPlay: true,
           startParagraph: paragraph,
-          stillWanted: () => !wasPlaying || _handler.wantsPlayback);
+          stillWanted: _unlessPaused());
     } catch (_) {
       await _handler.pause();
       _ref.read(audioStateProvider.notifier).setIsPlaying(false);

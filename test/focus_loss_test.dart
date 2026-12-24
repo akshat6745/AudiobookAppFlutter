@@ -1,7 +1,5 @@
 // The player's own test seam comes with just_audio.
 // ignore_for_file: depend_on_referenced_packages
-import 'dart:async';
-
 import 'package:audio_session/audio_session.dart';
 import 'package:audiobook_app/models/paragraph_audio.dart';
 import 'package:audiobook_app/services/audio_cache_manager.dart';
@@ -11,66 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
 
-class _Platform extends JustAudioPlatform {
-  @override
-  Future<AudioPlayerPlatform> init(InitRequest request) async =>
-      _Player(request.id);
-  @override
-  Future<DisposePlayerResponse> disposePlayer(DisposePlayerRequest r) async =>
-      DisposePlayerResponse();
-}
-
-/// Loads anything at once and never reaches the end.
-class _Player extends AudioPlayerPlatform {
-  _Player(super.id);
-  final _events = StreamController<PlaybackEventMessage>.broadcast();
-  @override
-  Stream<PlaybackEventMessage> get playbackEventMessageStream => _events.stream;
-  @override
-  Future<LoadResponse> load(LoadRequest request) async {
-    _events.add(PlaybackEventMessage(
-      processingState: ProcessingStateMessage.ready,
-      updateTime: DateTime.now(),
-      updatePosition: Duration.zero,
-      bufferedPosition: Duration.zero,
-      duration: const Duration(minutes: 1),
-      icyMetadata: null,
-      currentIndex: 0,
-      androidAudioSessionId: null,
-    ));
-    return LoadResponse(duration: const Duration(minutes: 1));
-  }
-
-  @override
-  Future<PlayResponse> play(PlayRequest request) =>
-      Completer<PlayResponse>().future; // until paused
-  @override
-  Future<PauseResponse> pause(PauseRequest r) async => PauseResponse();
-  @override
-  Future<SetVolumeResponse> setVolume(SetVolumeRequest r) async =>
-      SetVolumeResponse();
-  @override
-  Future<SetSpeedResponse> setSpeed(SetSpeedRequest r) async =>
-      SetSpeedResponse();
-  @override
-  Future<SetPitchResponse> setPitch(SetPitchRequest r) async =>
-      SetPitchResponse();
-  @override
-  Future<SetSkipSilenceResponse> setSkipSilence(
-          SetSkipSilenceRequest r) async =>
-      SetSkipSilenceResponse();
-  @override
-  Future<SetLoopModeResponse> setLoopMode(SetLoopModeRequest r) async =>
-      SetLoopModeResponse();
-  @override
-  Future<SetShuffleModeResponse> setShuffleMode(
-          SetShuffleModeRequest r) async =>
-      SetShuffleModeResponse();
-  @override
-  Future<SetShuffleOrderResponse> setShuffleOrder(
-          SetShuffleOrderRequest r) async =>
-      SetShuffleOrderResponse();
-}
+import 'fake_player.dart';
 
 class _Cache extends Fake implements AudioCacheManager {
   @override
@@ -99,7 +38,7 @@ void main() {
         .setMockMethodCallHandler(
             const MethodChannel('com.ryanheise.audio_session'),
             (_) async => null);
-    JustAudioPlatform.instance = _Platform();
+    JustAudioPlatform.instance = FakePlayerPlatform();
     h = AudiobookHandler(cache: _Cache())..setParagraphs(['one', 'two']);
     await h.playParagraph(paragraphIndex: 0, paragraphText: 'one');
     await pumpEventQueue();
