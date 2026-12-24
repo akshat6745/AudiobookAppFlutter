@@ -103,10 +103,13 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
     );
     if (confirmed != true || !mounted) return;
 
+    // Still usable after leaving this tab, unlike [ref] and [context].
+    final app = ProviderScope.containerOf(context);
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _isDeleting = true);
     await RemovalFade.out(targets.map((n) => 'book:${n.slug}'));
     final failed = <Novel>[];
-    final playingSlug = ref.read(audioStateProvider).novel?.slug;
+    final playingSlug = app.read(audioStateProvider).novel?.slug;
     for (final novel in targets) {
       try {
         if (!await novelApi.deleteNovel(novel.slug)) failed.add(novel);
@@ -114,25 +117,24 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
         failed.add(novel);
       }
     }
-    if (!mounted) return;
-
     final deleted = targets.where((n) => !failed.contains(n)).toList();
     RemovalFade.restore(failed.map((n) => 'book:${n.slug}'));
     // Don't keep narrating a novel that no longer exists.
     if (deleted.any((n) => n.slug == playingSlug)) {
-      await ref.read(playbackCoordinatorProvider).stop();
+      await app.read(playbackCoordinatorProvider).stop();
     }
-    if (!mounted) return;
-    setState(() {
-      _isDeleting = false;
-      _selected
-        ..clear()
-        // Keep failed ones selected so the user can retry.
-        ..addAll(failed.map((n) => n.slug));
-    });
+    if (mounted) {
+      setState(() {
+        _isDeleting = false;
+        _selected
+          ..clear()
+          // Keep failed ones selected so the user can retry.
+          ..addAll(failed.map((n) => n.slug));
+      });
+    }
     if (deleted.isNotEmpty) {
-      ref.invalidate(libraryNovelsProvider);
-      ref.read(progressProvider.notifier).refresh(force: true);
+      app.invalidate(libraryNovelsProvider);
+      app.read(progressProvider.notifier).refresh(force: true);
     }
     _showMessage(
       failed.isEmpty
@@ -140,7 +142,8 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
                 ? 'Deleted "${deleted.first.title}".'
                 : 'Deleted ${deleted.length} novels.')
           : 'Could not delete ${failed.length} of $count. '
-                'They are still selected — try again.',
+                '${mounted ? 'They are still selected — try' : 'Try'} again.',
+      messenger,
     );
   }
 
@@ -177,7 +180,7 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
       _showMessage('Could not open the file picker.');
       return;
     }
-    if (result == null || result.files.isEmpty) return;
+    if (result == null || result.files.isEmpty || !mounted) return;
 
     final picked = result.files.single;
     final path = picked.path;
@@ -190,36 +193,38 @@ class _NovelListScreenState extends ConsumerState<NovelListScreen> {
       return;
     }
 
+    // The upload goes on when this tab is left; [ref] and [context] don't.
+    final app = ProviderScope.containerOf(context);
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _isUploading = true);
     try {
       final response = await novelApi.uploadEpub(
         filePath: path,
         fileName: picked.name,
       );
-      if (!mounted) return;
+      app.invalidate(libraryNovelsProvider);
       _showMessage(
         response.message.isNotEmpty
             ? response.message
             : '"${response.title}" was added to your library.',
+        messenger,
       );
-      ref.invalidate(libraryNovelsProvider);
     } on DioException catch (e) {
-      if (!mounted) return;
       _showMessage(
         serverReason(e) ?? 'Could not upload the ebook. Please try again.',
+        messenger,
       );
     } catch (e) {
-      if (!mounted) return;
-      _showMessage('Could not upload the ebook. Please try again.');
+      _showMessage('Could not upload the ebook. Please try again.', messenger);
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+  void _showMessage(String message, [ScaffoldMessengerState? messenger]) {
+    messenger ??= ScaffoldMessenger.of(context);
+    if (!messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _greeting() {
