@@ -18,7 +18,7 @@ class ProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user ?? '—';
     final initial = user.isNotEmpty && user != '—'
-        ? user[0].toUpperCase()
+        ? user.characters.first.toUpperCase()
         : '?';
 
     return SafeArea(

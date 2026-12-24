@@ -5,6 +5,7 @@ Append dated entries when making significant changes. Keep entries terse.
 ---
 
 ## 2026-12-24 — Unattended fixes (audit and full-pass lists)
+- Initials (cover without a picture, profile) use whole letters: a title or user name starting with an emoji broke the page (`test/initials_test.dart`).
 - Long-press menu and quote picture fit a sideways phone and large text; a long quote ends with "…" instead of a half line (`test/passages_ui_test.dart`).
 - Saved passages: a list that failed or is still loading is fetched again after a save; a failed delete puts back only that passage; closing the sheet no longer cancels a delete.
 - Offline voice unpacks through files, a piece at a time (was: the whole voice about twice over in memory); only `.tar.bz2` is supported now.

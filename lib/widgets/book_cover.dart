@@ -72,7 +72,7 @@ class _Fallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final words = title.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    final initials = words.take(2).map((w) => w[0].toUpperCase()).join();
+    final initials = words.take(2).map((w) => w.characters.first.toUpperCase()).join();
     return Container(
       width: width,
       height: width * 1.5,
