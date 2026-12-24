@@ -48,8 +48,8 @@ void main() {
   late PlaybackCoordinator playback;
   late AudiobookHandler h;
 
-  Future<void> settle() =>
-      Future<void>.delayed(const Duration(milliseconds: 450));
+  /// The widget is told 300 ms after the last change.
+  Future<void> settle() => Future<void>.delayed(const Duration(seconds: 1));
 
   setUp(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

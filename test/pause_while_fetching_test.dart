@@ -101,7 +101,16 @@ void main() {
     cache.played.clear();
   });
 
+  /// A fixed wait is too short when the machine is busy.
+  Future<void> request() async {
+    for (var i = 0; i < 200 && asked.isEmpty; i++) {
+      await settle();
+    }
+    expect(asked, hasLength(1));
+  }
+
   Future<void> answer() async {
+    await request();
     final (o, handler) = asked.removeLast();
     final number = o.queryParameters['chapterNumber'];
     handler.resolve(Response(requestOptions: o, statusCode: 200, data: {
@@ -130,10 +139,7 @@ void main() {
     group(name, () {
       setUp(() async {
         await ask();
-        for (var i = 0; asked.isEmpty && i < 100; i++) {
-          await settle();
-        }
-        expect(asked, hasLength(1));
+        await request();
       });
 
       test('play/pause pauses', () async {
@@ -173,7 +179,7 @@ void main() {
 
   test('a paragraph of the old chapter tapped meanwhile can be paused', () async {
     platform.player.finish();
-    await settle();
+    await request();
     unawaited(playback.playChapterParagraph(
         novel: _novel, chapter: _ch(5), paragraphIndex: 0));
     await settle();
@@ -186,7 +192,7 @@ void main() {
 
   test('a chapter that cannot be fetched can be asked for again', () async {
     platform.player.finish();
-    await settle();
+    await request();
     final (o, handler) = asked.removeLast();
     handler.reject(DioException(requestOptions: o));
     await settle();

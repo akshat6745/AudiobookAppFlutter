@@ -96,7 +96,16 @@ void main() {
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 30));
 
+  /// A fixed wait is too short when the machine is busy.
+  Future<void> request(int number) async {
+    for (var i = 0; i < 200 && !asked.containsKey(number); i++) {
+      await settle();
+    }
+    expect(asked.keys, [number]);
+  }
+
   Future<void> answer(int number) async {
+    await request(number);
     final (o, handler) = asked.remove(number)!;
     handler.resolve(Response(requestOptions: o, statusCode: 200, data: {
       'chapterNumber': number,
@@ -107,6 +116,7 @@ void main() {
   }
 
   Future<void> fail(int number) async {
+    await request(number);
     final (o, handler) = asked.remove(number)!;
     handler.reject(DioException(requestOptions: o));
     await settle();
@@ -117,8 +127,7 @@ void main() {
     await playback.playChapterParagraph(
         novel: _novel, chapter: _ch(5), paragraphIndex: 1, content: ['last']);
     unawaited(h.callbacks.onAutoAdvance!(1, 2));
-    await settle();
-    expect(asked.keys, [6]);
+    await request(6);
     h.played.clear();
   }
 
@@ -164,8 +173,7 @@ void main() {
   test('a recap started while a chapter loads is not cut off by it', () async {
     unawaited(playback.playChapterParagraph(
         novel: _novel, chapter: _ch(40), paragraphIndex: 1));
-    await settle();
-    expect(asked.keys, [40]);
+    await request(40);
     await playback.playRecap(
         novel: _novel,
         lines: ['Previously'],
@@ -186,8 +194,7 @@ void main() {
       h.played.clear();
       unawaited(
           h.callbacks.onAutoAdvance!(0, 1).catchError((Object _) => false));
-      await settle();
-      expect(asked.keys, [40]);
+      await request(40);
     }
 
     test('the book goes on where it was', () async {
@@ -204,8 +211,7 @@ void main() {
       expect(c.read(playbackErrorProvider), 1);
       expect(h.wantsPlayback, isFalse);
       unawaited(h.callbacks.onAutoAdvance!(0, 1));
-      await settle();
-      expect(asked.keys, [40]); // not chapter 1
+      await request(40); // not chapter 1
       await answer(40);
       expect(h.played, ['text of 40']);
     });
