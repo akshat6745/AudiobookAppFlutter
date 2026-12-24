@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 
 import '../models/paragraph_audio.dart';
@@ -112,7 +113,7 @@ class AudiobookCallbacks {
 class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// just_audio's built-in interruption handling is disabled: it keeps its
   /// own "was playing" flag that knows nothing about paragraph transitions,
-  /// and running it alongside [_onInterruption] made the two fight (each
+  /// and running it alongside [onInterruption] made the two fight (each
   /// pausing/resuming on different state). This handler is the sole owner.
   final AudioPlayer _player = AudioPlayer(handleInterruptions: false);
   final AudioCacheManager cache;
@@ -486,7 +487,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
       if (!current()) return false;
 
       // Mid-interruption (e.g. on a call): keep the paragraph loaded but
-      // silent; [_onInterruption] resumes it when the interruption ends.
+      // silent; [onInterruption] resumes it when the interruption ends.
       // Likewise if the user paused (or headphones were unplugged) while
       // this paragraph was loading.
       if (_transientInterruption || !_wantsPlayback) {
@@ -733,7 +734,7 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
   /// not required for the handler to function.
   Future<void> _wireAudioSessionEvents() async {
     final session = await AudioSession.instance;
-    _interruptionSub = session.interruptionEventStream.listen(_onInterruption);
+    _interruptionSub = session.interruptionEventStream.listen(onInterruption);
     _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
       // Headphones/Bluetooth disconnected — pause immediately so audio
       // doesn't suddenly blast out of the speaker.
@@ -744,7 +745,8 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
     });
   }
 
-  void _onInterruption(AudioInterruptionEvent event) {
+  @visibleForTesting
+  void onInterruption(AudioInterruptionEvent event) {
     if (event.begin) {
       switch (event.type) {
         case AudioInterruptionType.duck:
@@ -762,9 +764,15 @@ class AudiobookHandler extends BaseAudioHandler with SeekHandler {
           _emitPlaybackState();
           break;
         case AudioInterruptionType.unknown:
+          // Android: another app took focus permanently. No end event
+          // follows, so this is a pause: whatever the user plays next plays.
+          if (defaultTargetPlatform == TargetPlatform.android) {
+            _transientInterruption = false;
+            unawaited(pause());
+            break;
+          }
           // iOS: any interruption beginning (its end may still ask us to
-          // resume). Android: another app took focus permanently — no end
-          // event follows, so the next user play request resumes.
+          // resume).
           _transientInterruption = true;
           _player.pause();
           _emitPlaybackState();
