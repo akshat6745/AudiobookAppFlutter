@@ -178,12 +178,14 @@ class PlaybackCoordinator {
   ///
   /// Returns false when a newer load replaced this one while it was
   /// fetching: the last tap wins, whatever order the network answers in.
+  /// Also when [stillWanted] says no by then; the old chapter stays loaded.
   Future<bool> loadChapter({
     required Novel novel,
     required Chapter chapter,
     List<String>? initialContent,
     bool autoPlay = false,
     int startParagraph = 0,
+    bool Function()? stillWanted,
   }) async {
     // Loading a real chapter (tap elsewhere, Resume) ends a recap early.
     _recapResume = null;
@@ -213,6 +215,7 @@ class PlaybackCoordinator {
       } else {
         final resolved = await _resolveContent(novel, chapter);
         if (load != _loadSeq) return false;
+        if (stillWanted != null && !stillWanted()) return false;
         content = resolved.content;
         // Callers that only know the chapter number (auto-advance, resume
         // from server progress) pass a "Chapter N" placeholder title; the
@@ -528,7 +531,14 @@ class PlaybackCoordinator {
         chapterNumber: chapter.chapterNumber + 1,
         chapterTitle: 'Chapter ${chapter.chapterNumber + 1}',
       );
-      await loadChapter(novel: novel, chapter: next, autoPlay: true);
+      // Paused while it was being fetched (sleep timer, headphones pulled
+      // out): stay at the end of this chapter. Play moves on from there.
+      final wasPlaying = _handler.wantsPlayback;
+      await loadChapter(
+          novel: novel,
+          chapter: next,
+          autoPlay: true,
+          stillWanted: () => !wasPlaying || _handler.wantsPlayback);
     } catch (_) {
       // End of book or fetch error — stop playback.
       await _handler.pause();

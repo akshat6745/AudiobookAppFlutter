@@ -14,6 +14,7 @@ Append dated entries when making significant changes. Keep entries terse.
 - Uploads and bulk deletes refresh the shelf and report even after leaving the tab (`test/library_leave_test.dart`).
 - Offline voice unpacks into `unpacking/` and is moved into place whole; `download.tmp` beside it means incomplete.
 - `/reader` and `/chapters` without their data redirect to the library. Download records are edited one at a time (`_editRecords`).
+- A pause while the next chapter is fetched (sleep timer, headphones) stays a pause (`test/chapter_change_test.dart`).
 
 ## 2026-12-22 — 1.2.1: break-test fixes
 - Sign-out: `AuthNotifier.onSignOut` (set in `main.dart`) saves the position, then stops playback, before the token goes. `ProgressNotifier` sends nothing once disposed. Ask and its spoiler switch are per account.
