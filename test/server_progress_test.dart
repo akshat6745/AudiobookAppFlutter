@@ -21,6 +21,9 @@ class FakeProgressApi extends UserApi {
   int failWrites = 0;
   Object failWith = DioException(requestOptions: RequestOptions());
 
+  /// Store the next write, but lose the answer on the way back.
+  bool loseAnswer = false;
+
   /// Real server timestamps per novel (overrides the synthetic clock).
   final Map<String, DateTime> stamps = {};
 
@@ -48,6 +51,10 @@ class FakeProgressApi extends UserApi {
         (old != null && old.$1 == lastChapterRead ? old.$2 : null);
     rows[novelSlug] = (lastChapterRead, para);
     clock++;
+    if (loseAnswer) {
+      loseAnswer = false;
+      throw failWith;
+    }
     return _row(novelSlug);
   }
 
@@ -240,6 +247,22 @@ void main() {
       await notifier.recordPosition('wok', 9, 4);
       await notifier.flush();
       expect(api.rows['wok'], (9, 3));
+    });
+
+    test('a write whose answer got lost is still ours', () async {
+      await notifier.recordPosition('wok', 3, 7);
+      for (final paragraph in [0, 8]) {
+        api.loseAnswer = true;
+        api.stamps['wok'] =
+            DateTime.now().toUtc().add(const Duration(seconds: 1));
+        await notifier.recordPosition('wok', 3, paragraph);
+        await notifier.flush(); // the write itself
+        await notifier.flush(); // the retry
+        // Otherwise a paused player closes: "moved on another device".
+        final here = notifier.lastAckedFromThisDevice('wok');
+        expect(notifier.state['wok']!.samePlace(here), isTrue);
+        expect(notifier.hasUnsent('wok'), isFalse);
+      }
     });
 
     test("a phone clock running slow doesn't drop its own place", () async {

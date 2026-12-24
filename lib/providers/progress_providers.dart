@@ -103,6 +103,10 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
   /// later reports something else, another device moved the bookmark.
   final Map<String, ReadingPosition> _lastAcked = {};
 
+  /// Last position sent from this device, answered or not: when only the
+  /// answer got lost, the server's newer time is our own write.
+  final Map<String, ReadingPosition> _lastSent = {};
+
   static const _fullRefreshThrottle = Duration(seconds: 10);
   static const _novelRefreshThrottle = Duration(seconds: 5);
 
@@ -237,7 +241,10 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
     final serverAt = server.updatedAt;
     if (recorded == null || serverAt == null) return false;
     // Still what this device wrote last, whatever the two clocks say.
-    if (server.samePlace(_lastAcked[slug])) return false;
+    if (server.samePlace(_lastAcked[slug]) ||
+        server.samePlace(_lastSent[slug])) {
+      return false;
+    }
     return serverAt.isAfter(recorded);
   }
 
@@ -415,6 +422,11 @@ class ProgressNotifier extends StateNotifier<Map<String, ReadingPosition>> {
             return;
           }
         }
+        _lastSent[slug] = ReadingPosition(
+          chapter: pos.chapter,
+          paragraph: ReadingPosition.fromBackend(
+              ReadingPosition.toBackend(pos.paragraph)),
+        );
         final echoed = await _api.saveProgress(
           novelSlug: slug,
           lastChapterRead: pos.chapter,
