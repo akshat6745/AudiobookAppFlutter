@@ -52,6 +52,7 @@ class DownloadsNotifier extends StateNotifier<DownloadsState> {
   /// The request that fetches [d] again (retry, resume).
   static DownloadRequest requestFor(DownloadedChapter d) => DownloadRequest(
         novelName: d.novelName,
+        bookTitle: d.bookTitle,
         chapterNumber: d.chapterNumber,
         narratorVoice: '',
         dialogueVoice: '',

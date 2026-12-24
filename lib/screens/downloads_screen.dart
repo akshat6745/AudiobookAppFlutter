@@ -115,7 +115,7 @@ class DownloadsScreen extends ConsumerWidget {
         .entries
         .map(
           (e) => _BookGroup(
-            novel: _novelFor(e.key, novels),
+            novel: _novelFor(e.key, novels, e.value),
             chapters: e.value.sorted(
               (a, b) => a.chapterNumber.compareTo(b.chapterNumber),
             ),
@@ -135,12 +135,14 @@ class DownloadsScreen extends ConsumerWidget {
 
   /// The library's [Novel] for a slug; a minimal stand-in when the library
   /// hasn't loaded (offline) so offline playback still works.
-  static Novel _novelFor(String slug, List<Novel> novels) =>
+  static Novel _novelFor(
+          String slug, List<Novel> novels, List<DownloadedChapter> chapters) =>
       novels.firstWhereOrNull((n) => n.slug == slug) ??
       Novel(
         id: slug,
         slug: slug,
-        title: _pretty(slug),
+        title: chapters.map((c) => c.bookTitle).nonNulls.lastOrNull ??
+            _pretty(slug),
         author: null,
         chapterCount: null,
         source: NovelSource.cloudflareD1,

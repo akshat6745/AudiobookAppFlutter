@@ -74,6 +74,9 @@ class DownloadFiles {
 class DownloadedChapter {
   final String downloadId;
   final String novelName;
+
+  /// For when the library can't be loaded; null in older records.
+  final String? bookTitle;
   final int chapterNumber;
   final String? chapterTitle;
   final DownloadStatusValue status;
@@ -85,6 +88,7 @@ class DownloadedChapter {
   const DownloadedChapter({
     required this.downloadId,
     required this.novelName,
+    this.bookTitle,
     required this.chapterNumber,
     this.chapterTitle,
     required this.status,
@@ -108,6 +112,7 @@ class DownloadedChapter {
       DownloadedChapter(
         downloadId: downloadId ?? this.downloadId,
         novelName: novelName ?? this.novelName,
+        bookTitle: bookTitle,
         chapterNumber: chapterNumber ?? this.chapterNumber,
         chapterTitle: chapterTitle ?? this.chapterTitle,
         status: status ?? this.status,
@@ -120,6 +125,7 @@ class DownloadedChapter {
   Map<String, dynamic> toJson() => {
         'downloadId': downloadId,
         'novelName': novelName,
+        'bookTitle': bookTitle,
         'chapterNumber': chapterNumber,
         'chapterTitle': chapterTitle,
         'status': status.name,
@@ -133,6 +139,7 @@ class DownloadedChapter {
       DownloadedChapter(
         downloadId: json['downloadId'] as String,
         novelName: json['novelName'] as String,
+        bookTitle: json['bookTitle'] as String?,
         chapterNumber: (json['chapterNumber'] as num).toInt(),
         chapterTitle: json['chapterTitle'] as String?,
         status: parseDownloadStatus(json['status'] as String?),
@@ -145,12 +152,14 @@ class DownloadedChapter {
 
 class DownloadRequest {
   final String novelName;
+  final String? bookTitle;
   final int chapterNumber;
   final String narratorVoice;
   final String dialogueVoice;
 
   const DownloadRequest({
     required this.novelName,
+    this.bookTitle,
     required this.chapterNumber,
     required this.narratorVoice,
     required this.dialogueVoice,

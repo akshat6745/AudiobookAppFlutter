@@ -5,9 +5,14 @@ import 'dart:io';
 import 'package:audiobook_app/models/chapter.dart';
 import 'package:audiobook_app/models/downloaded_chapter.dart';
 import 'package:audiobook_app/providers/download_providers.dart';
+import 'package:audiobook_app/providers/library_provider.dart';
+import 'package:audiobook_app/providers/tts_engine_provider.dart';
+import 'package:audiobook_app/screens/downloads_screen.dart';
 import 'package:audiobook_app/services/chapter_api.dart';
 import 'package:audiobook_app/services/download_service.dart';
 import 'package:audiobook_app/services/storage.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -107,6 +112,36 @@ void main() {
     expect(jsonDecode(await Storage.getString(StorageKeys.downloadedChapters) ??
         '[]'), isEmpty);
     expect(Directory('${tmp.path}/downloads').existsSync(), isFalse);
+  });
+
+  testWidgets('without the library (offline) the book keeps its real title',
+      (t) async {
+    await t.runAsync(() async {
+      // The server's address for a Hindi book holds nothing of its title.
+      await service.startChapterDownload(const DownloadRequest(
+          novelName: 'book-3fa9c1',
+          bookTitle: 'गोदान',
+          chapterNumber: 1,
+          narratorVoice: '',
+          dialogueVoice: ''));
+      // Fetched again (retry, resume): still known.
+      final d = (await service.getDownloadedChapters()).single;
+      await service.startChapterDownload(DownloadsNotifier.requestFor(d));
+      // Saved before titles were stored.
+      await service.startChapterDownload(_req(1));
+    });
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        downloadsProvider.overrideWith((_) => DownloadsNotifier(service: service)),
+        libraryNovelsProvider.overrideWith((_) async => throw 'offline'),
+        ttsModelPathsProvider.overrideWith((_) async => null),
+      ],
+      child: const MaterialApp(home: Scaffold(body: DownloadsScreen())),
+    ));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await t.pump();
+    expect(find.text('गोदान'), findsOneWidget);
+    expect(find.text('Book'), findsOneWidget);
   });
 
   test('chapters that finish at the same moment are all kept', () async {

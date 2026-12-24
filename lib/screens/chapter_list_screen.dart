@@ -267,6 +267,7 @@ class _ChapterListScreenState extends ConsumerState<ChapterListScreen> {
         : ref.read(dialogueVoiceProvider);
     return DownloadRequest(
       novelName: widget.novel.slug,
+      bookTitle: widget.novel.title,
       chapterNumber: chapter.chapterNumber,
       narratorVoice: narrator,
       dialogueVoice: dialogue,

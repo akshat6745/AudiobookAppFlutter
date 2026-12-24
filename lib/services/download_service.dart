@@ -34,6 +34,7 @@ class DownloadService {
       DownloadedChapter(
         downloadId: _localId(req.novelName, req.chapterNumber),
         novelName: req.novelName,
+        bookTitle: req.bookTitle,
         chapterNumber: req.chapterNumber,
         status: s,
         progress: 0,

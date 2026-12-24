@@ -1000,6 +1000,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           .startDownload(
             DownloadRequest(
               novelName: widget.novel.slug,
+              bookTitle: widget.novel.title,
               chapterNumber: _chapter.chapterNumber,
               narratorVoice: narrator,
               dialogueVoice: dialogue,
