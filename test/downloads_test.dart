@@ -108,4 +108,25 @@ void main() {
         '[]'), isEmpty);
     expect(Directory('${tmp.path}/downloads').existsSync(), isFalse);
   });
+
+  test('chapters that finish at the same moment are all kept', () async {
+    await Future.wait([
+      for (var i = 1; i <= 5; i++) service.startChapterDownload(_req(i)),
+    ]);
+    final done = await service.getDownloadedChapters();
+    expect({for (final d in done) d.chapterNumber: d.status}, {
+      for (var i = 1; i <= 5; i++) i: DownloadStatusValue.completed,
+    });
+
+    // Another part of the app may hold its own service.
+    final other = DownloadService(api: api, docsDir: () async => tmp);
+    await Future.wait([
+      service.deleteDownload('local_book_1'),
+      other.startChapterDownload(_req(6)),
+      service.deleteDownload('local_book_2'),
+    ]);
+    expect([
+      for (final d in await service.getDownloadedChapters()) d.chapterNumber
+    ], unorderedEquals([3, 4, 5, 6]));
+  });
 }

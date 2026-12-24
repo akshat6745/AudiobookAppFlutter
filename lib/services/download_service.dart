@@ -110,12 +110,8 @@ class DownloadService {
     if (d.existsSync()) {
       await d.delete(recursive: true);
     }
-    final list = await getDownloadedChapters();
-    final updated = list.where((e) => e.downloadId != downloadId).toList();
-    await Storage.setString(
-      StorageKeys.downloadedChapters,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
+    await _editRecords(
+        (list) => [...list.where((e) => e.downloadId != downloadId)]);
   }
 
   // ---- Internals ----
@@ -180,35 +176,37 @@ class DownloadService {
     return null;
   }
 
-  Future<void> _saveRecord(DownloadedChapter record) async {
-    final list = await getDownloadedChapters();
-    final idx = list.indexWhere((e) => e.downloadId == record.downloadId);
-    final updated = [...list];
-    if (idx >= 0) {
-      updated[idx] = record;
-    } else {
-      updated.add(record);
-    }
-    await Storage.setString(
-      StorageKeys.downloadedChapters,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
+  /// The last change to the stored list, for all instances.
+  static Future<void> _lastEdit = Future.value();
+
+  /// Changes the stored list, one change after the other: each reads the
+  /// whole list and writes it back, so two at once would lose one of them.
+  Future<void> _editRecords(
+    List<DownloadedChapter> Function(List<DownloadedChapter> list) edit,
+  ) {
+    final done = _lastEdit.then((_) async {
+      final updated = edit(await getDownloadedChapters());
+      await Storage.setString(
+        StorageKeys.downloadedChapters,
+        jsonEncode(updated.map((e) => e.toJson()).toList()),
+      );
+    });
+    _lastEdit = done.catchError((_) {}); // one failure must not block the rest
+    return done;
   }
+
+  Future<void> _saveRecord(DownloadedChapter record) => _editRecords((list) {
+        final idx = list.indexWhere((e) => e.downloadId == record.downloadId);
+        return idx < 0 ? [...list, record] : ([...list]..[idx] = record);
+      });
 
   Future<void> _updateRecord(
     String downloadId,
     DownloadedChapter Function(DownloadedChapter rec) patch,
-  ) async {
-    final list = await getDownloadedChapters();
-    final idx = list.indexWhere((e) => e.downloadId == downloadId);
-    if (idx < 0) return;
-    final updated = [...list];
-    updated[idx] = patch(list[idx]);
-    await Storage.setString(
-      StorageKeys.downloadedChapters,
-      jsonEncode(updated.map((e) => e.toJson()).toList()),
-    );
-  }
+  ) =>
+      _editRecords((list) => [
+            for (final r in list) r.downloadId == downloadId ? patch(r) : r,
+          ]);
 }
 
 final downloadService = DownloadService.instance;
