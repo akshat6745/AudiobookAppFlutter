@@ -57,6 +57,8 @@ GoRouter appRouter(WidgetRef ref) {
       GoRoute(path: '/about', builder: (_, __) => const AboutScreen()),
       GoRoute(
         path: '/chapters',
+        // A link or a restored app has the path but not the book.
+        redirect: (_, state) => state.extra is Novel ? null : '/novels',
         builder: (context, state) {
           final novel = state.extra as Novel;
           return ChapterListScreen(novel: novel);
@@ -64,6 +66,7 @@ GoRouter appRouter(WidgetRef ref) {
       ),
       GoRoute(
         path: '/reader',
+        redirect: (_, state) => state.extra is ReaderArgs ? null : '/novels',
         builder: (context, state) {
           final args = state.extra as ReaderArgs;
           return ReaderScreen(
